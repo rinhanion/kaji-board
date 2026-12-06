@@ -1,8 +1,18 @@
+// @ts-check
 'use strict'
 
 // ごほうびの画面。サーバーの /api/rewards を読んで、家族ごとのポイントと使った記録を描く
 
-const $ = (sel) => document.querySelector(sel)
+/** @param {string} sel @returns {HTMLElement} */
+const $ = (sel) => /** @type {HTMLElement} */ (document.querySelector(sel))
+/**
+ * 要素の種類をはっきりさせて取る(input の value や dialog の showModal を型チェックで見るため)
+ * @template {Element} T
+ * @param {string} sel
+ * @param {{ new (): T, prototype: T }} _type
+ * @returns {T}
+ */
+const $as = (sel, _type) => /** @type {T} */ (document.querySelector(sel))
 
 function h(tag, attrs = {}, ...children) {
   const el = document.createElement(tag)
@@ -24,8 +34,10 @@ function shortDate(iso) {
   return `${m}月${d}日`
 }
 
-let data = null // { yenPerPoint, points, uses }
-let using = null // 「使う」のシートで選んでいる人
+/** @type {{ yenPerPoint: number, points: any[], uses: any[] }} 読み込むまでは undefined。描画は読み込んだあとにだけ呼ぶ */
+let data
+/** @type {{ id: number, name: string, balance: number } | null} 「使う」のシートで選んでいる人 */
+let using = null
 
 async function api(method, path, body) {
   const res = await fetch(path, {
@@ -127,39 +139,40 @@ function openUse(p) {
   using = p
   $('#use-title').replaceChildren(dot(p.color), `${p.name} のポイントを使う`)
   $('#use-hint').textContent = `使えるのは ${p.balance} ポイントまで`
-  $('#use-points').max = String(p.balance)
-  $('#use-points').value = ''
+  $as('#use-points', HTMLInputElement).max = String(p.balance)
+  $as('#use-points', HTMLInputElement).value = ''
   $('#use-error').textContent = ''
   renderUseYen()
-  $('#use-dialog').showModal()
+  $as('#use-dialog', HTMLDialogElement).showModal()
 }
 
 // 入れた数が使える範囲か
 function usePoints() {
-  const n = Number($('#use-points').value)
+  const n = Number($as('#use-points', HTMLInputElement).value)
   return using && Number.isInteger(n) && n >= 1 && n <= using.balance ? n : null
 }
 
 function renderUseYen() {
-  const n = Number($('#use-points').value) || 0
+  const n = Number($as('#use-points', HTMLInputElement).value) || 0
   $('#use-yen').textContent = yen(n, data.yenPerPoint)
-  $('#use-ok').disabled = usePoints() == null
+  $as('#use-ok', HTMLButtonElement).disabled = usePoints() == null
 }
 
 $('#use-points').addEventListener('input', renderUseYen)
 $('#use-all').addEventListener('click', () => {
-  $('#use-points').value = String(using.balance)
+  if (!using) return
+  $as('#use-points', HTMLInputElement).value = String(using.balance)
   renderUseYen()
 })
 
 $('#use-form').addEventListener('submit', async (e) => {
   e.preventDefault()
   const points = usePoints()
-  if (points == null) return
-  $('#use-ok').disabled = true
+  if (points == null || !using) return
+  $as('#use-ok', HTMLButtonElement).disabled = true
   try {
     data = await api('POST', '/api/rewards/uses', { memberId: using.id, points })
-    $('#use-dialog').close()
+    $as('#use-dialog', HTMLDialogElement).close()
     render()
   } catch (err) {
     $('#use-error').textContent = err instanceof TypeError ? '通信できません' : err.message
@@ -180,10 +193,11 @@ async function cancelUse(u) {
 // ---------- ダイアログ ----------
 
 for (const btn of document.querySelectorAll('[data-close]'))
-  btn.addEventListener('click', () => btn.closest('dialog').close())
+  btn.addEventListener('click', () => btn.closest('dialog')?.close())
 // 外側(背景)をタップしたら閉じる
-$('#use-dialog').addEventListener('click', (e) => {
-  if (e.target === e.currentTarget) e.currentTarget.close()
+const useDialog = $as('#use-dialog', HTMLDialogElement)
+useDialog.addEventListener('click', (e) => {
+  if (e.target === useDialog) useDialog.close()
 })
 $('#use-dialog').addEventListener('close', () => {
   using = null
@@ -191,7 +205,7 @@ $('#use-dialog').addEventListener('close', () => {
 
 // ほかの家族の操作を、開き直したときに反映する
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden && !$('#use-dialog').open) load()
+  if (!document.hidden && !$as('#use-dialog', HTMLDialogElement).open) load()
 })
 
 load()

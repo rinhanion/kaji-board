@@ -1,0 +1,21 @@
+{
+  // 画面の JS(素の <script>)を型チェックする。ビルドはしないので、出力はしない
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    // 3 つのファイルは別のページで読むので、名前がぶつからないよう 1 ファイルずつ別に扱う
+    "moduleDetection": "force",
+    "allowJs": true,
+    "checkJs": true,
+    "strict": true,
+    // 型注釈の無い引数・変数は any でよしとする(書き足すかわりに、名前やメソッドのまちがいを拾う)
+    "noImplicitAny": false,
+    // catch の e は Error として扱う(画面の JS は Error しか投げない)
+    "useUnknownInCatchVariables": false,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "types": []
+  },
+  "include": ["./*.js"]
+}
