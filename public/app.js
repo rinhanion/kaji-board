@@ -1,3 +1,4 @@
+// @ts-check
 'use strict'
 
 const POLL_MS = 20_000
@@ -7,20 +8,45 @@ const ME_KEY = 'kaji_me'
 const HISTORY_DAYS = 7 // さかのぼれる日数(サーバーと合わせる)
 const SHOPPING_MAX = 50 // 買い物メモの、まだ買っていない品の上限(サーバーと合わせる)
 
-const $ = (sel) => document.querySelector(sel)
+/** @param {string} sel @returns {HTMLElement} */
+const $ = (sel) => /** @type {HTMLElement} */ (document.querySelector(sel))
+/**
+ * 要素の種類をはっきりさせて取る(input の value や dialog の showModal を型チェックで見るため)
+ * @template {Element} T
+ * @param {string} sel
+ * @param {{ new (): T, prototype: T }} _type
+ * @returns {T}
+ */
+const $as = (sel, _type) => /** @type {T} */ (document.querySelector(sel))
 
-let board = null
+/**
+ * サーバーから受け取るボード(GET /api/board などの返り値)
+ * @typedef {{ id: number, name: string, color: number }} Member
+ * @typedef {{ date: string, members: Member[], tasks: any[], shopping: any[], points: any[], yenPerPoint: number }} Board
+ */
+
+/** @type {Board} 読み込むまでは undefined。描画は読み込んだあと(apply のあと)にだけ呼ぶ */
+let board
 let version = 0 // 操作のたびに増やす。古いポーリング結果で上書きしないため
 let pending = 0
+/** @type {number | null} */
 let pendingCheckId = null // 名前を選ぶ前にタップした家事
+/** @type {number | null} */
 let popId = null // 直前にチェックした家事(印を弾ませる)
+/** @type {number | null} */
 let thanksPopId = null // 直前に「ありがとう」を送った家事(ボタンを弾ませる)
+/** @type {number | null} */
 let whoTaskId = null // 「だれがやった?」で選んでいる家事
 let whoPicked = new Set() // 「だれがやった?」で選ばれている人の id
+/** @type {string | null} */
 let pastDate = null // 見ている過去の日。null なら今日
+/** @type {{ date: string, tasks: any[] } | null} */
 let past = null // 過去の日の記録 { date, tasks }。読み込み中は null
+/** @type {number | null} */
 let shopFlashId = null // 「もうあります」で光らせる買い物メモの品
+/** @type {number | null} */
 let buyerItemId = null // 「だれが買った?」で選んでいる品
+/** @type {number | null} */
 let ownerTaskId = null // 「だれの担当?」で選んでいる家事
 
 // ---------- 小さな道具 ----------
@@ -229,8 +255,8 @@ function render() {
   const dayName = back === 0 ? '今日' : back === 1 ? 'きのう' : `${back}日前`
   $('#date').textContent = formatDate(pastDate ?? board.date)
   $('#title').textContent = `${dayName}の家事`
-  $('#prev-day').disabled = back >= HISTORY_DAYS
-  $('#next-day').disabled = back === 0
+  $as('#prev-day', HTMLButtonElement).disabled = back >= HISTORY_DAYS
+  $as('#next-day', HTMLButtonElement).disabled = back === 0
   $('#board').classList.toggle('past', back > 0)
   $('#past-bar').hidden = back === 0
   $('#fab').hidden = back > 0
@@ -263,19 +289,20 @@ function render() {
 
   renderList()
   renderShop()
-  if ($('#shop-dialog').open) renderShopList()
-  if ($('#me-dialog').open) renderMeList()
+  if ($as('#shop-dialog', HTMLDialogElement).open) renderShopList()
+  if ($as('#me-dialog', HTMLDialogElement).open) renderMeList()
 }
 
 function renderList() {
   const list = $('#list')
   // 並び替えをなめらかに見せる(FLIP)
   const before = new Map()
-  for (const li of list.children) before.set(li.dataset.id, li.getBoundingClientRect().top)
+  for (const li of /** @type {HTMLCollectionOf<HTMLElement>} */ (list.children))
+    before.set(li.dataset.id, li.getBoundingClientRect().top)
 
   list.replaceChildren(...sortedTasks().map(taskItem))
 
-  for (const li of list.children) {
+  for (const li of /** @type {HTMLCollectionOf<HTMLElement>} */ (list.children)) {
     const top = before.get(li.dataset.id)
     if (top == null) continue
     const dy = top - li.getBoundingClientRect().top
@@ -473,20 +500,21 @@ function doAssign(id, doers, { toast = true } = {}) {
 
 // 長押しで fn を呼ぶ。長押しのあとのクリック(チェック)は打ち消す
 function onLongPress(el, fn) {
-  let timer = null
+  /** @type {number | undefined} */
+  let timer
   let fired = false
   let sx = 0
   let sy = 0
   const cancel = () => {
     clearTimeout(timer)
-    timer = null
+    timer = undefined
   }
   el.addEventListener('pointerdown', (e) => {
     fired = false
     sx = e.clientX
     sy = e.clientY
     timer = setTimeout(() => {
-      timer = null
+      timer = undefined
       fired = true
       navigator.vibrate?.(15)
       fn()
@@ -514,11 +542,12 @@ function openWho(id) {
   const t = viewTasks().find((y) => y.id === id)
   if (!t) return
   whoTaskId = id
-  whoPicked = new Set(t.doneAt ? t.doers.map((d) => d.id) : meMember() ? [meMember().id] : [])
+  const me = meMember()
+  whoPicked = new Set(t.doneAt ? t.doers.map((d) => d.id) : me ? [me.id] : [])
   $('#who-task').textContent = `「${t.title}」をやった人を選んでください(何人でも)`
   $('#who-undo').hidden = !t.doneAt
   renderWhoList()
-  $('#who-dialog').showModal()
+  $as('#who-dialog', HTMLDialogElement).showModal()
 }
 
 function renderWhoList() {
@@ -543,7 +572,7 @@ function renderWhoList() {
         )
       : [h('p', { class: 'hint' }, 'まだ だれもいません。右上の「私は…」から名前を追加してください')]),
   )
-  $('#who-ok').disabled = !board.members.some((m) => whoPicked.has(m.id))
+  $as('#who-ok', HTMLButtonElement).disabled = !board.members.some((m) => whoPicked.has(m.id))
 }
 
 $('#who-ok').addEventListener('click', () => {
@@ -551,13 +580,13 @@ $('#who-ok').addEventListener('click', () => {
   const doers = board.members
     .filter((m) => whoPicked.has(m.id))
     .map((m) => ({ id: m.id, name: m.name, color: m.color }))
-  $('#who-dialog').close()
+  $as('#who-dialog', HTMLDialogElement).close()
   if (id != null && doers.length) doAssign(id, doers)
 })
 
 $('#who-undo').addEventListener('click', () => {
   const t = viewTasks().find((y) => y.id === whoTaskId)
-  $('#who-dialog').close()
+  $as('#who-dialog', HTMLDialogElement).close()
   if (t?.doneAt) uncheck(t)
 })
 $('#who-dialog').addEventListener('close', () => {
@@ -623,7 +652,7 @@ new ResizeObserver(([e]) => {
 function openShop() {
   $('#shop-msg').textContent = ''
   renderShopList()
-  $('#shop-dialog').showModal() // 自分で focus() は呼ばない(見るだけのときにキーボードで一覧が隠れないように)
+  $as('#shop-dialog', HTMLDialogElement).showModal() // 自分で focus() は呼ばない(見るだけのときにキーボードで一覧が隠れないように)
 }
 $('#shop').addEventListener('click', openShop)
 
@@ -704,7 +733,7 @@ $('#shop-name').addEventListener('input', () => ($('#shop-msg').textContent = ''
 
 $('#shop-form').addEventListener('submit', (e) => {
   e.preventDefault()
-  const input = $('#shop-name')
+  const input = $as('#shop-name', HTMLInputElement)
   const name = cleanName(input.value)
   if (!name) return
   const key = nameKey(name)
@@ -798,7 +827,7 @@ function openBuyer(id) {
         )
       : [h('p', { class: 'hint' }, 'まだ だれもいません。右上の「私は…」から名前を追加してください')]),
   )
-  $('#buyer-dialog').showModal()
+  $as('#buyer-dialog', HTMLDialogElement).showModal()
 }
 $('#buyer-dialog').addEventListener('close', () => {
   buyerItemId = null
@@ -806,7 +835,7 @@ $('#buyer-dialog').addEventListener('close', () => {
 
 function chooseBuyer(m) {
   const id = buyerItemId
-  $('#buyer-dialog').close()
+  $as('#buyer-dialog', HTMLDialogElement).close()
   const s = board.shopping.find((y) => y.id === id)
   if (!s) return
   if (s.boughtAt && s.boughtBy?.id === m.id) return // 今の買った人なら何もしない
@@ -850,7 +879,9 @@ $('#today-btn').addEventListener('click', () => showDay(0))
 
 // ---------- 元に戻す ----------
 
-let toastTimer = null
+/** @type {number | undefined} */
+let toastTimer
+/** @type {(() => void) | null} */
 let toastUndo = null
 
 function showToast(msg, undo) {
@@ -878,10 +909,11 @@ $('#toast-undo').addEventListener('click', () => {
 // ---------- ダイアログ ----------
 
 for (const btn of document.querySelectorAll('[data-close]')) {
-  btn.addEventListener('click', () => btn.closest('dialog').close())
+  btn.addEventListener('click', () => btn.closest('dialog')?.close())
 }
 // 背景タップで閉じる
 for (const d of document.querySelectorAll('dialog.sheet')) {
+  if (!(d instanceof HTMLDialogElement)) continue
   d.addEventListener('click', (e) => {
     if (e.target === d) d.close()
   })
@@ -889,15 +921,15 @@ for (const d of document.querySelectorAll('dialog.sheet')) {
 
 // 今日だけのタスク
 $('#fab').addEventListener('click', () => {
-  $('#add-title').value = ''
-  $('#add-dialog').showModal()
+  $as('#add-title', HTMLInputElement).value = ''
+  $as('#add-dialog', HTMLDialogElement).showModal()
   $('#add-title').focus()
 })
 $('#add-form').addEventListener('submit', (e) => {
   e.preventDefault()
-  const title = $('#add-title').value.trim()
+  const title = $as('#add-title', HTMLInputElement).value.trim()
   if (!title) return
-  $('#add-dialog').close()
+  $as('#add-dialog', HTMLDialogElement).close()
   const tempId = -Date.now()
   mutate(
     (b) => b.tasks.push({ id: tempId, title, kind: 'once', sort: 0, doneAt: null, doers: [], createdAt: Date.now() }),
@@ -910,8 +942,8 @@ $('#add-form').addEventListener('submit', (e) => {
 // 私は○○
 function openMeDialog() {
   renderMeList()
-  $('#member-add-name').value = ''
-  $('#me-dialog').showModal()
+  $as('#member-add-name', HTMLInputElement).value = ''
+  $as('#me-dialog', HTMLDialogElement).showModal()
 }
 $('#me-btn').addEventListener('click', openMeDialog)
 $('#me-dialog').addEventListener('close', () => {
@@ -941,17 +973,17 @@ function chooseMe(m) {
   setMe(m.id)
   const id = pendingCheckId
   pendingCheckId = null
-  $('#me-dialog').close()
+  $as('#me-dialog', HTMLDialogElement).close()
   render()
   if (id != null) doCheck(id, [m])
 }
 
 $('#member-add-form').addEventListener('submit', async (e) => {
   e.preventDefault()
-  const name = $('#member-add-name').value.trim()
+  const name = $as('#member-add-name', HTMLInputElement).value.trim()
   if (!name) return
   const data = await mutate(null, 'POST', '/api/members', { name })
-  $('#member-add-name').value = ''
+  $as('#member-add-name', HTMLInputElement).value = ''
   // 自分の名前がまだなら、追加した人を自分にする
   if (data?.createdId && !getMe()) {
     const m = data.members.find((x) => x.id === data.createdId)
@@ -965,7 +997,7 @@ $('#member-add-form').addEventListener('submit', async (e) => {
 
 $('#edit-btn').addEventListener('click', () => {
   renderEdit()
-  $('#edit-dialog').showModal()
+  $as('#edit-dialog', HTMLDialogElement).showModal()
 })
 
 function dailyTasks() {
@@ -1059,7 +1091,7 @@ function renderEdit() {
         )
       : [h('li', { class: 'hint' }, '名前は、右上の「私は…」から追加できます')]),
   )
-  $('#yen-input').value = String(board.yenPerPoint)
+  $as('#yen-input', HTMLInputElement).value = String(board.yenPerPoint)
 }
 
 // だれの担当?: 1 人だけ。名前(または「なし」)をタップしたらすぐ決まって閉じる
@@ -1077,7 +1109,7 @@ function openOwner(id) {
     none,
     ...board.members.map((m) => option(m.id === current, () => chooseOwner(m), svgCheck(), dot(m.color), m.name)),
   )
-  $('#owner-dialog').showModal()
+  $as('#owner-dialog', HTMLDialogElement).showModal()
 }
 $('#owner-dialog').addEventListener('close', () => {
   ownerTaskId = null
@@ -1086,7 +1118,7 @@ $('#owner-dialog').addEventListener('close', () => {
 // m が null なら担当を外す。過去の日を見ているときも、担当は今日の board に入れる
 function chooseOwner(m) {
   const id = ownerTaskId
-  $('#owner-dialog').close()
+  $as('#owner-dialog', HTMLDialogElement).close()
   const t = board.tasks.find((y) => y.id === id)
   if (!t) return
   if ((t.owner?.id ?? null) === (m?.id ?? null)) return // 今の担当と同じなら何もしない
@@ -1104,15 +1136,16 @@ function chooseOwner(m) {
   renderEdit()
 }
 
-$('#yen-input').addEventListener('change', (e) => {
-  const yen = Number(e.target.value)
+const yenInput = $as('#yen-input', HTMLInputElement)
+yenInput.addEventListener('change', () => {
+  const yen = Number(yenInput.value)
   if (!Number.isInteger(yen) || yen < 1 || yen > 1000) {
-    e.target.value = String(board.yenPerPoint)
+    yenInput.value = String(board.yenPerPoint)
     return
   }
   if (yen !== board.yenPerPoint) editMutate(null, 'PATCH', '/api/settings', { yenPerPoint: yen })
 })
-$('#yen-input').addEventListener('keydown', (e) => e.key === 'Enter' && e.target.blur())
+yenInput.addEventListener('keydown', (e) => e.key === 'Enter' && yenInput.blur())
 
 async function editMutate(...args) {
   await mutate(...args)
@@ -1151,9 +1184,9 @@ function deleteChore(t) {
 
 $('#chore-add-form').addEventListener('submit', (e) => {
   e.preventDefault()
-  const title = $('#chore-add-title').value.trim()
+  const title = $as('#chore-add-title', HTMLInputElement).value.trim()
   if (!title) return
-  $('#chore-add-title').value = ''
+  $as('#chore-add-title', HTMLInputElement).value = ''
   editMutate(null, 'POST', '/api/tasks', { title, kind: 'daily' })
 })
 
@@ -1201,21 +1234,21 @@ function showLogin() {
 
 $('#login-form').addEventListener('submit', async (e) => {
   e.preventDefault()
-  const btn = e.target.querySelector('button')
+  const btn = $as('#login-form button', HTMLButtonElement)
   btn.disabled = true
   $('#login-error').textContent = ''
   try {
     const res = await fetch('/api/login', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ passphrase: $('#passphrase').value }),
+      body: JSON.stringify({ passphrase: $as('#passphrase', HTMLInputElement).value }),
     })
     if (!res.ok) {
       const data = await res.json().catch(() => ({}))
       $('#login-error').textContent = data.error || 'うまくいきませんでした'
       return
     }
-    $('#passphrase').value = ''
+    $as('#passphrase', HTMLInputElement).value = ''
     await start()
   } finally {
     btn.disabled = false

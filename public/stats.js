@@ -1,10 +1,12 @@
+// @ts-check
 'use strict'
 
 // 集計の画面。サーバーの /api/stats を期間ごとに読んで描く
 const RANGE_KEY = 'kaji_stats_range'
 const MONTHLY_OVER = 31 // これより長い期間は、日ごとではなく月ごとに出す
 
-const $ = (sel) => document.querySelector(sel)
+/** @param {string} sel @returns {HTMLElement} */
+const $ = (sel) => /** @type {HTMLElement} */ (document.querySelector(sel))
 
 function h(tag, attrs = {}, ...children) {
   const el = document.createElement(tag)
@@ -56,7 +58,7 @@ let seq = 0 // 期間を続けて切り替えたとき、古い結果で上書�
 
 async function load() {
   const my = ++seq
-  for (const b of document.querySelectorAll('.seg button'))
+  for (const b of /** @type {NodeListOf<HTMLButtonElement>} */ (document.querySelectorAll('.seg button')))
     b.setAttribute('aria-checked', String(b.dataset.range === range))
   $('#loading').hidden = false
   $('#error').hidden = true
@@ -84,7 +86,7 @@ function render(data) {
   $('#content').hidden = empty
   if (empty) return
 
-  $('#rate').textContent = pct(s.done, s.total)
+  $('#rate').textContent = String(pct(s.done, s.total))
   $('#rate-sub').textContent = `${s.total}件のうち ${s.done}件`
   $('#days').textContent = s.days
   $('#once-sub').textContent = s.onceTotal ? `今日だけのタスク ${s.onceDone}/${s.onceTotal}` : ''
@@ -121,6 +123,7 @@ function renderTrend(data) {
   $('#trend-title').textContent = monthly ? '月ごとの完了' : '日ごとの完了'
   const hint = `棒をタップすると、その${monthly ? '月' : '日'}の数が出ます`
   note.textContent = hint
+  /** @type {Element | null} */
   let picked = null
   const show = (b, el) => {
     picked?.classList.remove('on')
@@ -244,10 +247,11 @@ function renderChores(data) {
   )
 }
 
-for (const b of document.querySelectorAll('.seg button')) {
+for (const b of /** @type {NodeListOf<HTMLButtonElement>} */ (document.querySelectorAll('.seg button'))) {
   b.addEventListener('click', () => {
-    if (b.dataset.range === range) return
-    range = b.dataset.range
+    const r = b.dataset.range
+    if (!r || r === range) return
+    range = r
     setRange(range)
     load()
   })

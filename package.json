@@ -11,7 +11,7 @@
     "deploy": "wrangler deploy",
     "lint": "biome ci --error-on-warnings .",
     "format": "biome check --write .",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p test",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p test && tsc --noEmit -p public",
     "test": "vitest run",
     "check:rdra": "node scripts/check-rdra.mjs",
     "check": "npm run lint && npm run typecheck && npm run check:rdra && npm run test",

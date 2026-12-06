@@ -51,6 +51,7 @@ Claude Code のフックで、上の決まりの一部を機械的に止める�
 ## 書き方の決まり
 
 - 整形と lint は Biome(`biome.jsonc`)。崩れたら `npm run format` で直す。ルールを外すときは、`biome.jsonc` か `biome-ignore` のコメントに理由を書く
+- 画面の JS(`public/*.js`)も型チェックにかける(`// @ts-check` と `public/tsconfig.json`)。型は JSDoc で書く。input の value や dialog の showModal を使う要素は `$as('#id', HTMLInputElement)` のように種類をはっきりさせて取る
 - 依存はなるべく増やさない。画面(`public/`)には外部ライブラリを入れない
 - コードコメントは日本語。まわりのコードの書き方と量に合わせる
 - 見た目は Cobalt Paper に合わせる。色や大きさは `public/style.css` の `:root` のトークンを使う
