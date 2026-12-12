@@ -52,28 +52,34 @@ function sameString(a: string, b: string): boolean {
   return diff === 0
 }
 
-// 毎日の家事のチェックを外し、今日だけのタスクを消して、board_date を to にする。毎日の家事の担当(owner_id)はそのまま。
-// archive なら、消す前に from の日付で history に写しておく(同じ日付をもう一度写したら上書き)。
+// 今の家事を、?1 の日付で history に写す文(やった人と「ありがとう」も。同じ家事をもう一度写したら上書き)。
+// which は写す家事 t を選ぶ条件。もう消した家事の記録には触らない
+function archiveSql(which: string): string[] {
+  const people = (from: string, to: string) => [
+    `DELETE FROM ${to} WHERE history_id IN (
+       SELECT h.id FROM history h JOIN tasks t ON t.id = h.task_id WHERE h.date = ?1 AND ${which})`,
+    `INSERT INTO ${to} (history_id, member_id, name)
+     SELECT h.id, m.id, m.name
+     FROM ${from} d JOIN members m ON m.id = d.member_id JOIN tasks t ON t.id = d.task_id
+       JOIN history h ON h.date = ?1 AND h.task_id = t.id
+     WHERE ${which}`,
+  ]
+  return [
+    `INSERT INTO history (date, task_id, title, kind, sort, created_at, done_at)
+     SELECT ?1, t.id, t.title, t.kind, t.sort, t.created_at, t.done_at FROM tasks t
+     WHERE ${which}
+     ON CONFLICT (date, task_id) DO UPDATE SET title = excluded.title, done_at = excluded.done_at`,
+    ...people('task_doers', 'history_doers'),
+    ...people('task_thanks', 'history_thanks'),
+  ]
+}
+
+// 前の日(from)の家事を history に写し、毎日の家事のチェックを外し、今日だけのタスクを消して、board_date を to に進める。
+// 毎日の家事の担当(owner_id)はそのまま。from が無ければ(はじめて動かすとき)写さない。
 // ぜんぶを 1 つの batch(1 トランザクション)で行うので、途中で失敗したら何も変わらず、次のアクセスや Cron でやり直せる。
 // どの文も board_date がまだ from のときだけ効く。board_date は最後に進めるので、同時に走っても 2 つ目は何もしない
-async function resetBoard(db: D1Database, from: string | null, to: string, archive: boolean) {
+async function resetBoard(db: D1Database, from: string | null, to: string) {
   const stillFrom = "(SELECT value FROM meta WHERE key = 'board_date') IS ?1"
-  const copy = [
-    `INSERT INTO history (date, task_id, title, kind, sort, created_at, done_at)
-     SELECT ?1, id, title, kind, sort, created_at, done_at FROM tasks
-     WHERE ${stillFrom}
-     ON CONFLICT (date, task_id) DO UPDATE SET title = excluded.title, done_at = excluded.done_at`,
-    `DELETE FROM history_doers WHERE ${stillFrom} AND history_id IN (SELECT id FROM history WHERE date = ?1)`,
-    `INSERT INTO history_doers (history_id, member_id, name)
-     SELECT h.id, m.id, m.name
-     FROM task_doers d JOIN members m ON m.id = d.member_id JOIN history h ON h.date = ?1 AND h.task_id = d.task_id
-     WHERE ${stillFrom}`,
-    `DELETE FROM history_thanks WHERE ${stillFrom} AND history_id IN (SELECT id FROM history WHERE date = ?1)`,
-    `INSERT INTO history_thanks (history_id, member_id, name)
-     SELECT h.id, m.id, m.name
-     FROM task_thanks d JOIN members m ON m.id = d.member_id JOIN history h ON h.date = ?1 AND h.task_id = d.task_id
-     WHERE ${stillFrom}`,
-  ]
   const clear = [
     `DELETE FROM task_doers WHERE ${stillFrom}`,
     `DELETE FROM task_thanks WHERE ${stillFrom}`,
@@ -81,7 +87,7 @@ async function resetBoard(db: D1Database, from: string | null, to: string, archi
     `DELETE FROM tasks WHERE kind = 'once' AND ${stillFrom}`,
   ]
   await db.batch([
-    ...[...(archive ? copy : []), ...clear].map((sql) => db.prepare(sql).bind(from)),
+    ...[...(from === null ? [] : archiveSql(stillFrom)), ...clear].map((sql) => db.prepare(sql).bind(from)),
     db
       .prepare(
         `INSERT INTO meta (key, value) SELECT 'board_date', ?2 WHERE ${stillFrom}
@@ -97,7 +103,7 @@ async function ensureToday(db: D1Database) {
   const row = await db.prepare("SELECT value FROM meta WHERE key = 'board_date'").first<{ value: string }>()
   const prev = row?.value ?? null
   // 4:00 をまたいだ遅いリクエストが、日付を前の日に戻さないように、進むときだけ行う
-  if (prev === null || prev < today) await resetBoard(db, prev, today, prev !== null)
+  if (prev === null || prev < today) await resetBoard(db, prev, today)
 }
 
 type Doer = { taskId: number; id: number; name: string; color: number }
@@ -438,11 +444,18 @@ app.delete('/api/tasks/:id/owner', async (c) => {
   return c.json(await getBoard(db))
 })
 
+// 完了にした毎日の家事は、今日の記録に写してから消す(朝のリセットを待つと、もう無いので写らない)。
+// 今日だけのタスクは、まちがえて足したものを消す操作なので写さない
 app.delete('/api/tasks/:id', async (c) => {
-  await c.env.DB.prepare('DELETE FROM tasks WHERE id = ?1')
-    .bind(Number(c.req.param('id')))
-    .run()
-  return c.json(await getBoard(c.env.DB))
+  const id = Number(c.req.param('id'))
+  const db = c.env.DB
+  await db.batch([
+    ...archiveSql("t.id = ?2 AND t.kind = 'daily' AND t.done_at IS NOT NULL").map((sql) =>
+      db.prepare(sql).bind(boardDate(), id),
+    ),
+    db.prepare('DELETE FROM tasks WHERE id = ?1').bind(id),
+  ])
+  return c.json(await getBoard(db))
 })
 
 // 毎日の家事の並び順。ids の順に sort を振り直す
@@ -683,7 +696,7 @@ function roundShare(x: number) {
   return x > 0 && r === 0 ? 0.1 : r
 }
 
-// history を期間で集計する。今日の分はまだ history に無いので入らない
+// history を期間で集計する。今日の分(その日のうちに消した家事だけ、先に入っている)は含めない
 async function getStats(db: D1Database, days: number | null) {
   const to = boardDate() // この日は含めない
   const from = days ? boardDate(Date.now() - days * 86400_000) : '0000-01-01'
@@ -873,13 +886,6 @@ app.delete('/api/members/:id', async (c) => {
   await c.env.DB.prepare('DELETE FROM members WHERE id = ?1')
     .bind(Number(c.req.param('id')))
     .run()
-  return c.json(await getBoard(c.env.DB))
-})
-
-// 手動リセット(編集画面のボタン、動作確認用)
-app.post('/api/reset', async (c) => {
-  const today = boardDate()
-  await resetBoard(c.env.DB, today, today, false)
   return c.json(await getBoard(c.env.DB))
 })
 

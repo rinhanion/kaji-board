@@ -1178,7 +1178,8 @@ function moveChore(i, dir) {
 }
 
 function deleteChore(t) {
-  if (!confirm(`毎日の家事「${t.title}」を削除しますか?`)) return
+  const kept = t.doneAt ? '\n今日やった記録とポイントは残ります。' : ''
+  if (!confirm(`毎日の家事「${t.title}」を削除しますか?${kept}`)) return
   editMutate((b) => (b.tasks = b.tasks.filter((x) => x.id !== t.id)), 'DELETE', `/api/tasks/${t.id}`)
 }
 
@@ -1218,11 +1219,6 @@ function deleteMember(m) {
   if (!confirm(`「${m.name}」を削除しますか?(この人の記録は「だれか」になります)`)) return
   editMutate(null, 'DELETE', `/api/members/${m.id}`)
 }
-
-$('#reset-btn').addEventListener('click', () => {
-  if (!confirm('毎日の家事のチェックを外し、今日だけのタスクを消します。よいですか?')) return
-  editMutate(null, 'POST', '/api/reset')
-})
 
 // ---------- 合言葉 ----------
 

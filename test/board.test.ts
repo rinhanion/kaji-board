@@ -21,6 +21,16 @@ async function historyRows(date: string) {
   return results
 }
 
+// まとめて実行する文の 1 つを、トリガーで失敗させる
+async function withFailure(on: string, fn: () => Promise<void>) {
+  await env.DB.prepare(`CREATE TRIGGER test_fail BEFORE ${on} BEGIN SELECT RAISE(ABORT, 'test'); END`).run()
+  try {
+    await fn()
+  } finally {
+    await env.DB.prepare('DROP TRIGGER test_fail').run()
+  }
+}
+
 describe('家事の日付', () => {
   it('JST の 4:00 で日が変わる', () => {
     expect(boardDate(Date.parse('2026-11-02T18:59:59Z'))).toBe('2026-11-02') // JST 11/3 3:59
@@ -179,16 +189,6 @@ describe('毎朝のリセット', () => {
     expect(await historyRows(today())).toHaveLength(0)
   })
 
-  // リセットの中の 1 文を、トリガーで失敗させる
-  async function withFailure(on: string, fn: () => Promise<void>) {
-    await env.DB.prepare(`CREATE TRIGGER test_fail BEFORE ${on} BEGIN SELECT RAISE(ABORT, 'test'); END`).run()
-    try {
-      await fn()
-    } finally {
-      await env.DB.prepare('DROP TRIGGER test_fail').run()
-    }
-  }
-
   it.each([
     ['記録に写すところ', 'INSERT ON history'],
     ['今日だけのタスクを消すところ', 'DELETE ON tasks'],
@@ -252,11 +252,75 @@ describe('毎朝のリセット', () => {
     expect(history).toEqual({ n: 0 })
   })
 
-  it('手動リセットでは写さない', async () => {
+  it('手動リセットの API は無い(今日の記録が消えるため外した)', async () => {
     await api('POST', '/api/tasks/1/check', { memberId: 1 })
-    await api('POST', '/api/reset')
-    const { results } = await env.DB.prepare('SELECT COUNT(*) AS n FROM history').all<{ n: number }>()
-    expect(results[0].n).toBe(0)
+    expect((await api('POST', '/api/reset')).status).toBe(404)
+    const { data } = await api('GET', '/api/board')
+    expect(names(find(data.tasks, '洗濯'))).toEqual(['ママ'])
+  })
+})
+
+describe('その日のうちに消した家事', () => {
+  const points = async (id: number) => {
+    const { data } = await api<{ points: { id: number; balance: number }[] }>('GET', '/api/rewards')
+    return data.points.find((p) => p.id === id)?.balance
+  }
+
+  it('完了にした毎日の家事は、今日の記録に写してから消す。ポイントも変わらない', async () => {
+    await api('POST', '/api/tasks/1/check', { memberIds: [1, 2], reassign: true })
+    await api('POST', '/api/tasks/2/check', { memberId: 1 })
+    await api('POST', '/api/tasks/2/thanks', { memberId: 2 })
+    const before = [await points(1), await points(2)]
+    await api('DELETE', '/api/tasks/1')
+    const { data } = await api('DELETE', '/api/tasks/2')
+    expect(data.tasks).toEqual([])
+    expect((await historyRows(today())).map((r) => [r.title, r.name])).toEqual([
+      ['洗濯', 'ママ・パパ'],
+      ['食器洗い', 'ママ'],
+    ])
+    expect([await points(1), await points(2)]).toEqual(before)
+    expect(before).toEqual([3, 1])
+  })
+
+  it('次の朝のリセットのあとも、やった人と「ありがとう」が残り、集計に出る', async () => {
+    await api('POST', '/api/tasks/1/check', { memberId: 1 })
+    await api('POST', '/api/tasks/1/thanks', { memberId: 2 })
+    // 今日を昨日にする: 消したあとの記録と board_date を 1 日戻す
+    await api('DELETE', '/api/tasks/1')
+    await env.DB.prepare('UPDATE history SET date = ?1').bind(daysAgo(1)).run()
+    await rewindBoardDate(daysAgo(1))
+    await runCron()
+
+    const { data } = await api('GET', `/api/history/${daysAgo(1)}`)
+    const washing = find(data.past?.tasks, '洗濯')
+    expect(names(washing)).toEqual(['ママ'])
+    expect(washing.thanks.map((t) => t.name)).toEqual(['パパ'])
+    expect(data.past?.tasks.map((t) => t.title)).toEqual(['洗濯', '食器洗い'])
+
+    type Stats = { chores: { title: string; deleted: boolean; done: number }[] }
+    const stats = await api<Stats>('GET', '/api/stats?range=7')
+    expect(stats.data.chores.find((c) => c.title === '洗濯')).toMatchObject({ deleted: true, done: 1 })
+  })
+
+  it('未完了の家事と、今日だけのタスクは、写さずに消す', async () => {
+    await api('DELETE', '/api/tasks/1')
+    const { data } = await api('POST', '/api/tasks', { title: '布団を干す', kind: 'once' })
+    const id = find(data.tasks, '布団を干す').id
+    await api('POST', `/api/tasks/${id}/check`, { memberId: 1 })
+    const after = await api('DELETE', `/api/tasks/${id}`)
+    expect(after.data.tasks.map((t) => t.title)).toEqual(['食器洗い'])
+    expect(await historyRows(today())).toHaveLength(0)
+  })
+
+  it('写すところで失敗したら、家事も消えない', async () => {
+    await api('POST', '/api/tasks/1/check', { memberId: 1 })
+    await withFailure('INSERT ON history_doers', async () => {
+      const res = await request('DELETE', '/api/tasks/1', { cookie: await authCookie() })
+      expect(res.status).toBe(500)
+    })
+    const { data } = await api('GET', '/api/board')
+    expect(names(find(data.tasks, '洗濯'))).toEqual(['ママ'])
+    expect(await historyRows(today())).toHaveLength(0)
   })
 })
 
