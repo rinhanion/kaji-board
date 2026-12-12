@@ -223,13 +223,6 @@ describe('リセットでは外れない', () => {
     expect(t.owner).toEqual(MAMA)
   })
 
-  it('「今すぐリセット」のあとも担当は残る', async () => {
-    const { data } = await api('POST', '/api/reset')
-    const t = find(data.tasks, '洗濯')
-    expect(t.doneAt).toBeNull()
-    expect(t.owner).toEqual(MAMA)
-  })
-
   it('何日もまたいでも担当は残る', async () => {
     await rewindBoardDate(daysAgo(5))
     expect(await boardOwner('洗濯')).toEqual(MAMA)

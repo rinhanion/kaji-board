@@ -475,20 +475,6 @@ describe('日付が変わったとき', () => {
   })
 })
 
-describe('設定の「今すぐリセット」', () => {
-  it('まだの品も、今日買った品も、買ったのまま残る', async () => {
-    const a = await addId('ケチャップ')
-    await addId('牛乳')
-    await buy(a, { memberId: 1 })
-    const before = await row(a)
-    const { status, data } = await api<Board>('POST', '/api/reset')
-    expect(status).toBe(200)
-    expect(itemNames(data.shopping)).toEqual(['牛乳', 'ケチャップ'])
-    expect(item(data.shopping, 'ケチャップ').boughtBy?.name).toBe('ママ')
-    expect(await row(a)).toEqual(before)
-  })
-})
-
 describe('家族の名前と色', () => {
   it('名前・色を変えると、書いた人・買った人も今の名前と色で出る', async () => {
     const a = await addId('ケチャップ', 1)

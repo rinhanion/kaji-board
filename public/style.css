@@ -139,7 +139,6 @@ input:focus { outline: 2px solid var(--cobalt-500); outline-offset: -1px; }
   white-space: nowrap;
 }
 .btn.primary { background: var(--cobalt-500); color: var(--on-cobalt); font-weight: 700; }
-.btn.danger { background: var(--danger-bg); color: var(--danger); }
 .btn.big { min-height: 60px; font: var(--text-subheading); font-weight: 700; }
 
 /* --- ヘッダー --- */
