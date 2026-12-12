@@ -76,6 +76,7 @@ describe('当て済みの migration を Bash で書き換えない', () => {
 
   passes('cat migrations/0001_init.sql')
   passes('sed -n 1,5p migrations/0001_init.sql')
+  passes(`sed -i '' s/a/b/ src/index.ts`)
   passes('grep -i table migrations/*.sql > /tmp/out.txt 2>&1')
   passes('cp migrations/0001_init.sql /tmp/x.sql')
   passes("cat > migrations/0003_new.sql <<'SQL'\nSELECT 1;\nSQL")
