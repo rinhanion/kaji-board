@@ -38,7 +38,7 @@ const isDirectory = (p) => statSync(p, { throwIfNoEntry: false })?.isDirectory()
 // そのコマンドが書き換える(消す・動かす)ファイル
 function targetsOf(cmd, cwd) {
   const { name, args } = programOf(cmd)
-  const files = args.filter((a) => !a.startsWith('-'))
+  const files = args.filter((a) => a && !a.startsWith('-')) // sed -i '' の空の引数は除く
   const inPlace = args.some((a) => /^(--in-place|-(?![MI])[a-zA-Z0]*i)/.test(a)) // sed -i、perl -pi
   if (/^(rm|tee|truncate|unlink)$/.test(name)) return [...cmd.writes, ...files]
   if (name === 'cp' || name === 'mv') {
