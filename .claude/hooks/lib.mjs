@@ -39,6 +39,15 @@ export function relPath(file) {
   return rel.startsWith('..') || path.isAbsolute(rel) ? null : rel.split(path.sep).join('/')
 }
 
+// 当て済みの migration: main(origin/main)に入っているもの。新しい番号のファイルは含まない
+export function appliedMigrations() {
+  const base = git('rev-parse', '--verify', '--quiet', 'origin/main') ? 'origin/main' : 'HEAD'
+  return (git('ls-tree', '--name-only', base, 'migrations/') ?? '').split('\n').filter((f) => f.endsWith('.sql'))
+}
+
+export const migrationReason = (file) =>
+  `${file} は本番に当て済みの migration なので書き換えない決まりです(CLAUDE.md)。変更は新しい番号のファイルを足してください。`
+
 // .dev.vars(合言葉などのシークレット)か。見本の .dev.vars.example は除く
 export function isSecretFile(rel) {
   const base = path.posix.basename(rel)
