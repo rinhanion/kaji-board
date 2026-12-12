@@ -55,7 +55,7 @@ npm run dev                      # http://localhost:8787
 ### テスト
 
 ```sh
-npm run check   # 整形と lint・型チェック・RDRA の地図とコードの突き合わせ・テストをまとめて走らせる(変更したら毎回これ)
+npm run check   # 整形と lint・型チェック・RDRA の地図とコードの突き合わせ・フックのテスト・テストをまとめて走らせる(変更したら毎回これ)
 npm run format  # 整形と、安全に直せる lint の指摘を直す
 npm test        # テストだけ
 ```
@@ -110,6 +110,7 @@ test/                    テスト(vitest。npm run check)
 vitest.config.ts         テストの設定
 scripts/make-icons.mjs   PNG アイコンを作る(依存なし。npm run icons)
 scripts/check-rdra.mjs   RDRA の地図とコードのずれを見る(依存なし。npm run check の中で走る)
+scripts/test-hooks.mjs   Claude Code のフックのテスト(依存なし。npm run check の中で走る)
 docs/rdra/               RDRA の地図(要件の整理)と、要件定義の差分
 docs/specs/              機能ごとの仕様と設計
 wrangler.jsonc           Workers の設定(D1・Cron・静的アセット)
