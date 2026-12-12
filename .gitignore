@@ -5,3 +5,6 @@ node_modules/
 !.dev.vars.example
 .DS_Store
 .claude/settings.local.json*
+# 本番の DB の書き出し(家族の記録が入る。公開リポジトリなので絶対に入れない)
+backups/
+kaji-board-*.sql

@@ -7,15 +7,16 @@
   "scripts": {
     "dev": "wrangler dev --ip 0.0.0.0",
     "db:migrate:local": "wrangler d1 migrations apply kaji-board --local",
-    "db:migrate:remote": "wrangler d1 migrations apply kaji-board --remote",
+    "db:backup": "node --disable-warning=ExperimentalWarning scripts/backup-db.mjs",
+    "db:migrate:remote": "npm run db:backup && wrangler d1 migrations apply kaji-board --remote",
     "deploy": "wrangler deploy",
     "lint": "biome ci --error-on-warnings .",
     "format": "biome check --write .",
     "typecheck": "tsc --noEmit && tsc --noEmit -p test && tsc --noEmit -p public",
     "test": "vitest run",
     "check:rdra": "node scripts/check-rdra.mjs",
-    "test:hooks": "node --test --test-reporter=dot scripts/test-hooks.mjs",
-    "check": "npm run lint && npm run typecheck && npm run check:rdra && npm run test:hooks && npm run test",
+    "test:scripts": "node --disable-warning=ExperimentalWarning --test --test-reporter=dot scripts/test-hooks.mjs scripts/test-backup.mjs",
+    "check": "npm run lint && npm run typecheck && npm run check:rdra && npm run test:scripts && npm run test",
     "icons": "node scripts/make-icons.mjs"
   },
   "dependencies": {

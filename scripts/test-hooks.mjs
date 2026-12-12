@@ -1,6 +1,6 @@
 // .claude/hooks/ のフックが、止めるものを止め、ふつうの作業を止めないことを確かめる。依存なし
 // 一時フォルダに小さな git リポジトリを作り、フックに JSON を渡して返事を見る(渡したコマンドは実行しない)
-// 使い方: npm run test:hooks(npm run check の中でも走る)
+// 使い方: npm run test:scripts(npm run check の中でも走る)
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'

@@ -41,7 +41,7 @@ Cloudflare Workers + D1 + Cron Triggers で、無料枠の範囲で動く。
 
 ## セットアップ(ローカル)
 
-Node.js 20 以上が必要。
+Node.js 22.13 以上が必要。
 
 ```sh
 npm install
@@ -55,7 +55,7 @@ npm run dev                      # http://localhost:8787
 ### テスト
 
 ```sh
-npm run check   # 整形と lint・型チェック・RDRA の地図とコードの突き合わせ・フックのテスト・テストをまとめて走らせる(変更したら毎回これ)
+npm run check   # 整形と lint・型チェック・RDRA の地図とコードの突き合わせ・フックとスクリプトのテスト・テストをまとめて走らせる(変更したら毎回これ)
 npm run format  # 整形と、安全に直せる lint の指摘を直す
 npm test        # テストだけ
 ```
@@ -76,7 +76,7 @@ Cloudflare のアカウント(無料プランで可)が必要。
 ```sh
 npx wrangler login                     # ブラウザで Cloudflare にログイン
 npx wrangler d1 create kaji-board      # 出てきた database_id を wrangler.jsonc の database_id に貼る
-npm run db:migrate:remote              # 本番の D1 にテーブルと初期データを作る
+npx wrangler d1 migrations apply kaji-board --remote   # 本番の D1 にテーブルと初期データを作る(2 回目からは npm run db:migrate:remote)
 npx wrangler secret put FAMILY_PASSPHRASE   # 家族の合言葉を入力
 npm run deploy                         # https://kaji-board.<あなたのサブドメイン>.workers.dev
 ```
@@ -85,6 +85,51 @@ npm run deploy                         # https://kaji-board.<あなたのサブ�
 ホーム画面への追加は、iPhone は Safari の共有ボタン →「ホーム画面に追加」、Android は Chrome のメニュー →「ホーム画面に追加」。
 
 合言葉を変えるときは、もう一度 `npx wrangler secret put FAMILY_PASSPHRASE`。
+
+## バックアップと戻し方
+
+本番の DB(家族の名前と家事の記録)を、Mac の Google ドライブの「マイドライブ/バックアップ/kaji-board」に書き出す。書き出したファイルは自動では消さない。
+**このリポジトリは公開なので、書き出したファイルを中に置かない。** Google ドライブのフォルダも共有しない。
+
+```sh
+npm run db:backup                  # 今すぐ書き出す
+npm run db:backup -- --install     # この Mac で、毎週日曜 10:00 に自動で書き出す(--uninstall でやめる)
+```
+
+- `npm run db:migrate:remote` は、先に書き出してから migration を当てる。書き出せなければ当てない
+- 書き出すたびに、戻せるファイルかを確かめる(メモリの中の SQLite に読み込み、テーブルと件数を見る)。だめなら残さずに失敗にする
+- 自動の書き出しが失敗したら、Mac に通知が出る。記録は `~/Library/Logs/kaji-board-backup.log`
+- 置き場所を変えるときは、環境変数 `KAJI_BACKUP_DIR` に入れる(`--install` のときに入れておくと、自動のほうにも効く)
+
+### 戻す: 7 日以内なら Time Travel
+
+Cloudflare が自動で取っている記録から、時刻を指定して戻す(無料プランでは 7 日前まで)。**今の本番を上書きし、その時刻よりあとの操作は消える。** 先に `npm run db:backup` をしておく。
+
+```sh
+npx wrangler d1 time-travel info kaji-board --timestamp "2026-12-12T09:00:00+09:00"      # 戻る先を確かめる
+npx wrangler d1 time-travel restore kaji-board --timestamp "2026-12-12T09:00:00+09:00"
+```
+
+終わりに出る「previous bookmark」を控えておくと、戻す前の状態にも戻れる。
+
+### 戻す: 書き出したファイルから
+
+まず手元で中身を確かめる。`--persist-to` を付けて、ふだんのローカルの DB とは別の場所に読み込む。
+
+```sh
+npx wrangler d1 execute kaji-board --local --persist-to /tmp/kaji-restore --file "<書き出したファイル>"
+npx wrangler d1 execute kaji-board --local --persist-to /tmp/kaji-restore --command "SELECT COUNT(*), MAX(date) FROM history"
+```
+
+本番に戻すときは、今の DB には読み込まず(同じ名前のテーブルがあるので失敗する)、新しい DB を作って切り替える。
+
+```sh
+npx wrangler d1 create kaji-board-restored
+npx wrangler d1 execute kaji-board-restored --remote --file "<書き出したファイル>"
+```
+
+出てきた `database_id` と `database_name` を `wrangler.jsonc` に入れて、PR でマージしてから `npm run deploy` する。前の DB は、落ち着くまで消さない。
+本番を書き換える操作なので、本人がターミナルで行う(Claude Code からは、フックが `--remote --file` を止める)。
 
 ## 無料枠の目安
 
@@ -110,7 +155,8 @@ test/                    テスト(vitest。npm run check)
 vitest.config.ts         テストの設定
 scripts/make-icons.mjs   PNG アイコンを作る(依存なし。npm run icons)
 scripts/check-rdra.mjs   RDRA の地図とコードのずれを見る(依存なし。npm run check の中で走る)
-scripts/test-hooks.mjs   Claude Code のフックのテスト(依存なし。npm run check の中で走る)
+scripts/backup-db.mjs    本番の DB を書き出す(依存なし。npm run db:backup)
+scripts/test-*.mjs       フックとバックアップのテスト(依存なし。npm run check の中で走る)
 docs/rdra/               RDRA の地図(要件の整理)と、要件定義の差分
 docs/specs/              機能ごとの仕様と設計
 wrangler.jsonc           Workers の設定(D1・Cron・静的アセット)
