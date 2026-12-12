@@ -1,7 +1,7 @@
 import { env } from 'cloudflare:test'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { boardDate } from '../src/index'
-import { api, daysAgo, find, names, request, runCron, seed, today } from './helpers'
+import { api, authCookie, daysAgo, find, names, request, runCron, seed, today } from './helpers'
 
 beforeEach(seed)
 
@@ -177,6 +177,79 @@ describe('毎朝のリセット', () => {
     await api('GET', '/api/board')
     expect(await historyRows(daysAgo(1))).toHaveLength(3)
     expect(await historyRows(today())).toHaveLength(0)
+  })
+
+  // リセットの中の 1 文を、トリガーで失敗させる
+  async function withFailure(on: string, fn: () => Promise<void>) {
+    await env.DB.prepare(`CREATE TRIGGER test_fail BEFORE ${on} BEGIN SELECT RAISE(ABORT, 'test'); END`).run()
+    try {
+      await fn()
+    } finally {
+      await env.DB.prepare('DROP TRIGGER test_fail').run()
+    }
+  }
+
+  it.each([
+    ['記録に写すところ', 'INSERT ON history'],
+    ['今日だけのタスクを消すところ', 'DELETE ON tasks'],
+    ['日付を進めるところ', 'UPDATE ON meta'],
+  ])('%sで失敗しても、何も変わらず、次のアクセスでやり直せる', async (_, on) => {
+    await yesterdayBoard()
+    await withFailure(on, async () => {
+      const res = await request('GET', '/api/board', { cookie: await authCookie() })
+      expect(res.status).toBe(500)
+      const tasks = await env.DB.prepare('SELECT title, done_at IS NOT NULL AS done FROM tasks ORDER BY id').raw()
+      expect(tasks).toEqual([
+        ['洗濯', 1],
+        ['食器洗い', 0],
+        ['布団を干す', 0],
+      ])
+      expect(await historyRows(daysAgo(1))).toHaveLength(0)
+    })
+    const { data } = await api('GET', '/api/board')
+    expect(data.tasks.map((t) => [t.title, t.doneAt])).toEqual([
+      ['洗濯', null],
+      ['食器洗い', null],
+    ])
+    expect((await historyRows(daysAgo(1))).map((r) => [r.title, r.name])).toEqual([
+      ['洗濯', 'ママ'],
+      ['食器洗い', null],
+      ['布団を干す', null],
+    ])
+  })
+
+  it('日付が変わった直後に同時に操作しても、写すのは 1 回で、新しい日のチェックは消えない', async () => {
+    await yesterdayBoard()
+    await Promise.all([
+      ...Array.from({ length: 5 }, () => api('GET', '/api/board')),
+      api('POST', '/api/tasks/2/check', { memberId: 2 }),
+      runCron(),
+    ])
+    expect((await historyRows(daysAgo(1))).map((r) => [r.title, r.name])).toEqual([
+      ['洗濯', 'ママ'],
+      ['食器洗い', null],
+      ['布団を干す', null],
+    ])
+    const { data } = await api('GET', '/api/board')
+    expect(find(data.tasks, '洗濯').doneAt).toBeNull()
+    expect(names(find(data.tasks, '食器洗い'))).toEqual(['パパ'])
+  })
+
+  it('日付が先に進んでいたら、前の日には戻さない', async () => {
+    await api('POST', '/api/tasks/1/check', { memberId: 1 })
+    await rewindBoardDate(daysAgo(-1)) // 4:00 をまたいだ遅いリクエストから見た状態
+    const { data } = await api('GET', '/api/board')
+    expect(find(data.tasks, '洗濯').doneAt).not.toBeNull()
+    expect(await historyRows(daysAgo(-1))).toHaveLength(0)
+  })
+
+  it('日付の記録がまだ無いときは、写さずに今日から始める', async () => {
+    await env.DB.prepare('DELETE FROM meta').run()
+    await api('GET', '/api/board')
+    const { results } = await env.DB.prepare("SELECT value FROM meta WHERE key = 'board_date'").all()
+    expect(results).toEqual([{ value: today() }])
+    const history = await env.DB.prepare('SELECT COUNT(*) AS n FROM history').first()
+    expect(history).toEqual({ n: 0 })
   })
 
   it('手動リセットでは写さない', async () => {

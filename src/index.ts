@@ -52,68 +52,52 @@ function sameString(a: string, b: string): boolean {
   return diff === 0
 }
 
-// 毎日の家事のチェックを外し、今日だけのタスクを消す。毎日の家事の担当(owner_id)はそのまま。
-// archiveDate があれば、消す前にその日付で history に写しておく(同じ日付をもう一度写したら上書き)
-async function resetBoard(db: D1Database, date: string, archiveDate?: string) {
-  const archive = archiveDate
-    ? [
-        db
-          .prepare(
-            `INSERT INTO history (date, task_id, title, kind, sort, created_at, done_at)
-             SELECT ?1, id, title, kind, sort, created_at, done_at FROM tasks
-             WHERE true
-             ON CONFLICT (date, task_id) DO UPDATE SET title = excluded.title, done_at = excluded.done_at`,
-          )
-          .bind(archiveDate),
-        db
-          .prepare('DELETE FROM history_doers WHERE history_id IN (SELECT id FROM history WHERE date = ?1)')
-          .bind(archiveDate),
-        db
-          .prepare(
-            `INSERT INTO history_doers (history_id, member_id, name)
-             SELECT h.id, m.id, m.name
-             FROM task_doers d JOIN members m ON m.id = d.member_id JOIN history h ON h.date = ?1 AND h.task_id = d.task_id`,
-          )
-          .bind(archiveDate),
-        db
-          .prepare('DELETE FROM history_thanks WHERE history_id IN (SELECT id FROM history WHERE date = ?1)')
-          .bind(archiveDate),
-        db
-          .prepare(
-            `INSERT INTO history_thanks (history_id, member_id, name)
-             SELECT h.id, m.id, m.name
-             FROM task_thanks d JOIN members m ON m.id = d.member_id JOIN history h ON h.date = ?1 AND h.task_id = d.task_id`,
-          )
-          .bind(archiveDate),
-      ]
-    : []
+// 毎日の家事のチェックを外し、今日だけのタスクを消して、board_date を to にする。毎日の家事の担当(owner_id)はそのまま。
+// archive なら、消す前に from の日付で history に写しておく(同じ日付をもう一度写したら上書き)。
+// ぜんぶを 1 つの batch(1 トランザクション)で行うので、途中で失敗したら何も変わらず、次のアクセスや Cron でやり直せる。
+// どの文も board_date がまだ from のときだけ効く。board_date は最後に進めるので、同時に走っても 2 つ目は何もしない
+async function resetBoard(db: D1Database, from: string | null, to: string, archive: boolean) {
+  const stillFrom = "(SELECT value FROM meta WHERE key = 'board_date') IS ?1"
+  const copy = [
+    `INSERT INTO history (date, task_id, title, kind, sort, created_at, done_at)
+     SELECT ?1, id, title, kind, sort, created_at, done_at FROM tasks
+     WHERE ${stillFrom}
+     ON CONFLICT (date, task_id) DO UPDATE SET title = excluded.title, done_at = excluded.done_at`,
+    `DELETE FROM history_doers WHERE ${stillFrom} AND history_id IN (SELECT id FROM history WHERE date = ?1)`,
+    `INSERT INTO history_doers (history_id, member_id, name)
+     SELECT h.id, m.id, m.name
+     FROM task_doers d JOIN members m ON m.id = d.member_id JOIN history h ON h.date = ?1 AND h.task_id = d.task_id
+     WHERE ${stillFrom}`,
+    `DELETE FROM history_thanks WHERE ${stillFrom} AND history_id IN (SELECT id FROM history WHERE date = ?1)`,
+    `INSERT INTO history_thanks (history_id, member_id, name)
+     SELECT h.id, m.id, m.name
+     FROM task_thanks d JOIN members m ON m.id = d.member_id JOIN history h ON h.date = ?1 AND h.task_id = d.task_id
+     WHERE ${stillFrom}`,
+  ]
+  const clear = [
+    `DELETE FROM task_doers WHERE ${stillFrom}`,
+    `DELETE FROM task_thanks WHERE ${stillFrom}`,
+    `UPDATE tasks SET done_at = NULL WHERE kind = 'daily' AND ${stillFrom}`,
+    `DELETE FROM tasks WHERE kind = 'once' AND ${stillFrom}`,
+  ]
   await db.batch([
-    ...archive,
-    db.prepare('DELETE FROM task_doers'),
-    db.prepare('DELETE FROM task_thanks'),
-    db.prepare("UPDATE tasks SET done_at = NULL WHERE kind = 'daily'"),
-    db.prepare("DELETE FROM tasks WHERE kind = 'once'"),
+    ...[...(archive ? copy : []), ...clear].map((sql) => db.prepare(sql).bind(from)),
     db
       .prepare(
-        "INSERT INTO meta (key, value) VALUES ('board_date', ?1) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        `INSERT INTO meta (key, value) SELECT 'board_date', ?2 WHERE ${stillFrom}
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
       )
-      .bind(date),
+      .bind(from, to),
   ])
 }
 
-// 日付が変わっていたらリセットする。Cron が動かなかった日も、最初のアクセスで追いつく。
-// board_date の更新に成功した 1 リクエストだけがリセットするので、同時アクセスでも二重に走らない
+// 日付が変わっていたらリセットする。Cron が動かなかった日も、最初のアクセスで追いつく
 async function ensureToday(db: D1Database) {
   const today = boardDate()
-  const prev = await db.prepare("SELECT value FROM meta WHERE key = 'board_date'").first<{ value: string }>()
-  if (prev?.value === today) return
-  const res = await db
-    .prepare(
-      "INSERT INTO meta (key, value) VALUES ('board_date', ?1) ON CONFLICT(key) DO UPDATE SET value = excluded.value WHERE meta.value <> ?1",
-    )
-    .bind(today)
-    .run()
-  if (res.meta.changes > 0) await resetBoard(db, today, prev?.value)
+  const row = await db.prepare("SELECT value FROM meta WHERE key = 'board_date'").first<{ value: string }>()
+  const prev = row?.value ?? null
+  // 4:00 をまたいだ遅いリクエストが、日付を前の日に戻さないように、進むときだけ行う
+  if (prev === null || prev < today) await resetBoard(db, prev, today, prev !== null)
 }
 
 type Doer = { taskId: number; id: number; name: string; color: number }
@@ -894,7 +878,8 @@ app.delete('/api/members/:id', async (c) => {
 
 // 手動リセット(編集画面のボタン、動作確認用)
 app.post('/api/reset', async (c) => {
-  await resetBoard(c.env.DB, boardDate())
+  const today = boardDate()
+  await resetBoard(c.env.DB, today, today, false)
   return c.json(await getBoard(c.env.DB))
 })
 
