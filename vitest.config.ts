@@ -14,6 +14,7 @@ export default defineConfig(async () => {
       }),
     ],
     test: {
+      include: ['test/**/*.test.ts'], // e2e/ は Playwright が走らせる
       setupFiles: ['./test/apply-migrations.ts'],
     },
   }

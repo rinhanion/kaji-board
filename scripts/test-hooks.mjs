@@ -18,7 +18,7 @@ before(() => {
   write('migrations/0001_init.sql', 'SELECT 1;\n')
   write('migrations/0002_history.sql', 'SELECT 1;\n')
   write('src/index.ts', '\n')
-  write('package.json', '{"scripts":{"check":"exit 0"}}\n')
+  write('package.json', '{"scripts":{"check":"test ! -e memo-fail"}}\n') // memo-fail を置くと check が落ちる
   git('init', '-q', '-b', 'main')
   git('add', '.')
   git('-c', 'user.name=test', '-c', 'user.email=test@example.com', 'commit', '-q', '--no-gpg-sign', '-m', 'init')
@@ -170,8 +170,16 @@ describe('今までの決まり', () => {
     assert.equal(run('stop-check.mjs', {}), null) // 変更なし
     write('src/index.ts', 'changed\n')
     assert.equal(run('stop-check.mjs', {}), null) // 変更あり、check は通る
-    write('package.json', '{"scripts":{"check":"exit 1"}}\n')
+    write('memo-fail', '')
     assert.equal(run('stop-check.mjs', {})?.decision, 'block')
     assert.equal(run('stop-check.mjs', { stop_hook_active: true }), null) // 止め続けない
+  })
+
+  it('作業を終えるとき: 画面のテストだけの変更でも check を走らせ、コードでないファイルだけなら走らせない', () => {
+    write('memo-fail', '')
+    assert.equal(run('stop-check.mjs', {}), null)
+    mkdirSync(join(repo, 'e2e'))
+    write('e2e/board.spec.ts', '\n')
+    assert.equal(run('stop-check.mjs', {})?.decision, 'block')
   })
 })
