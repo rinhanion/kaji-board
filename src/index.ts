@@ -17,6 +17,16 @@ const COLOR_COUNT = 6
 const YEN_DEFAULT = 10
 const YEN_MAX = 1000
 
+// 本番のログ(Workers Logs)に 1 件出す。見方は README の「ログの見方」。
+// 合言葉・Cookie・家族の名前・家事や品の名前は入れない
+function log(event: string, fields: Record<string, unknown>) {
+  console.log({ event, ...fields })
+}
+function logError(event: string, e: unknown, fields: Record<string, unknown>) {
+  const error = e instanceof Error ? { error: e.message, stack: e.stack } : { error: String(e) }
+  console.error({ event, ...fields, ...error })
+}
+
 // 家事の「日付」。JST の 4:00 で日が変わる(JST = UTC+9、そこから 4 時間戻す)
 export function boardDate(now = Date.now()): string {
   return new Date(now + (9 - 4) * 3600_000).toISOString().slice(0, 10)
@@ -77,8 +87,9 @@ function archiveSql(which: string): string[] {
 // 前の日(from)の家事を history に写し、毎日の家事のチェックを外し、今日だけのタスクを消して、board_date を to に進める。
 // 毎日の家事の担当(owner_id)はそのまま。from が無ければ(はじめて動かすとき)写さない。
 // ぜんぶを 1 つの batch(1 トランザクション)で行うので、途中で失敗したら何も変わらず、次のアクセスや Cron でやり直せる。
-// どの文も board_date がまだ from のときだけ効く。board_date は最後に進めるので、同時に走っても 2 つ目は何もしない
-async function resetBoard(db: D1Database, from: string | null, to: string) {
+// どの文も board_date がまだ from のときだけ効く。board_date は最後に進めるので、同時に走っても 2 つ目は何もしない。
+// 返すのは記録に写した家事の数。ほかのリクエストが先に済ませていたら null
+async function resetBoard(db: D1Database, from: string | null, to: string): Promise<number | null> {
   const stillFrom = "(SELECT value FROM meta WHERE key = 'board_date') IS ?1"
   const clear = [
     `DELETE FROM task_doers WHERE ${stillFrom}`,
@@ -86,7 +97,7 @@ async function resetBoard(db: D1Database, from: string | null, to: string) {
     `UPDATE tasks SET done_at = NULL WHERE kind = 'daily' AND ${stillFrom}`,
     `DELETE FROM tasks WHERE kind = 'once' AND ${stillFrom}`,
   ]
-  await db.batch([
+  const results = await db.batch([
     ...[...(from === null ? [] : archiveSql(stillFrom)), ...clear].map((sql) => db.prepare(sql).bind(from)),
     db
       .prepare(
@@ -95,15 +106,28 @@ async function resetBoard(db: D1Database, from: string | null, to: string) {
       )
       .bind(from, to),
   ])
+  if (!results.at(-1)?.meta.changes) return null
+  return from === null ? 0 : results[0].meta.changes // archiveSql の 1 つ目が、history に写す文
 }
 
-// 日付が変わっていたらリセットする。Cron が動かなかった日も、最初のアクセスで追いつく
-async function ensureToday(db: D1Database) {
+// 日付が変わっていたらリセットする。Cron が動かなかった日も、最初のアクセスで追いつく。
+// 結果はログに出す(by: どちらで動いたか)。アクセスのたびに呼ぶので、何もしなかったときに出すのは Cron だけ
+async function ensureToday(db: D1Database, by: 'cron' | 'access') {
   const today = boardDate()
   const row = await db.prepare("SELECT value FROM meta WHERE key = 'board_date'").first<{ value: string }>()
   const prev = row?.value ?? null
   // 4:00 をまたいだ遅いリクエストが、日付を前の日に戻さないように、進むときだけ行う
-  if (prev === null || prev < today) await resetBoard(db, prev, today)
+  let archived: number | null = null
+  if (prev === null || prev < today) {
+    try {
+      archived = await resetBoard(db, prev, today)
+    } catch (e) {
+      logError('reset_failed', e, { by, from: prev, to: today })
+      throw e
+    }
+  }
+  if (archived !== null) log('reset', { by, from: prev, to: today, archived })
+  else if (by === 'cron') log('reset_skipped', { by, date: today }) // その日の最初のアクセスで済んでいた
 }
 
 type Doer = { taskId: number; id: number; name: string; color: number }
@@ -354,7 +378,7 @@ app.use('/api/*', async (c, next) => {
   if (!c.env.FAMILY_PASSPHRASE || !sameString(cookie, await authToken(c.env.FAMILY_PASSPHRASE))) {
     return c.json({ error: 'unauthorized' }, 401)
   }
-  await ensureToday(c.env.DB)
+  await ensureToday(c.env.DB, 'access')
   await next()
 })
 
@@ -891,10 +915,16 @@ app.delete('/api/members/:id', async (c) => {
 
 app.all('/api/*', (c) => c.json({ error: 'not found' }, 404))
 
+// 予想しないエラー。理由はログにだけ残し、画面にはそのまま見せられる文を返す
+app.onError((e, c) => {
+  logError('api_error', e, { method: c.req.method, path: c.req.path })
+  return c.json({ error: 'サーバーでエラーが起きました。少し待ってから、もう一度ためしてください' }, 500)
+})
+
 export default {
   fetch: app.fetch,
   // 毎朝 4:00 JST(= 19:00 UTC)の Cron。日付が変わっていればリセットする
   async scheduled(_controller: ScheduledController, env: Bindings, ctx: ExecutionContext) {
-    ctx.waitUntil(ensureToday(env.DB))
+    ctx.waitUntil(ensureToday(env.DB, 'cron'))
   },
 } satisfies ExportedHandler<Bindings>

@@ -84,6 +84,21 @@ export async function runCron() {
   await waitOnExecutionContext(ctx)
 }
 
+// 日付が変わった状態をつくる: board_date を前の日に戻す
+export async function rewindBoardDate(date: string) {
+  await env.DB.prepare("UPDATE meta SET value = ?1 WHERE key = 'board_date'").bind(date).run()
+}
+
+// まとめて実行する文の 1 つを、トリガーで失敗させる
+export async function withFailure(on: string, fn: () => Promise<unknown>) {
+  await env.DB.prepare(`CREATE TRIGGER test_fail BEFORE ${on} BEGIN SELECT RAISE(ABORT, 'test_fail の失敗'); END`).run()
+  try {
+    await fn()
+  } finally {
+    await env.DB.prepare('DROP TRIGGER test_fail').run()
+  }
+}
+
 // やった人の名前の一覧
 export const names = (t: Task) => t.doers.map((d) => d.name)
 
