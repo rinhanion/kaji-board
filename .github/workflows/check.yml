@@ -1,4 +1,4 @@
-# PR と main へのプッシュのたびに、型チェックとテストを走らせる(ローカルの npm run check と同じ)
+# PR と main へのプッシュのたびに、ローカルの npm run check と、画面のテスト(npm run test:e2e)を走らせる
 name: check
 
 on:
@@ -26,3 +26,14 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run check
+      # 画面のテスト。main のルールセットが必須にしているのはこの check ジョブなので、別のジョブに分けない
+      - run: npx playwright install --with-deps --only-shell chromium
+      - run: npm run test:e2e -- --forbid-only
+      # 落ちたときの画面の記録。npx playwright show-trace <zip> で見る(中身は試し用のデータだけ)
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: test-results
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 7

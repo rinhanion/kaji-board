@@ -12,8 +12,9 @@
     "deploy": "wrangler deploy",
     "lint": "biome ci --error-on-warnings .",
     "format": "biome check --write .",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p test && tsc --noEmit -p public",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p test && tsc --noEmit -p e2e && tsc --noEmit -p public",
     "test": "vitest run",
+    "test:e2e": "playwright test",
     "check:rdra": "node scripts/check-rdra.mjs",
     "test:scripts": "node --disable-warning=ExperimentalWarning --test --test-reporter=dot scripts/test-hooks.mjs scripts/test-backup.mjs",
     "check": "npm run lint && npm run typecheck && npm run check:rdra && npm run test:scripts && npm run test",
@@ -26,6 +27,7 @@
     "@biomejs/biome": "2.6.8",
     "@cloudflare/vitest-plugin": "^1.5.0",
     "@cloudflare/workers-types": "^5.20261101.1",
+    "@playwright/test": "^1.66.0",
     "typescript": "^7.0.2",
     "vitest": "^5.1.0",
     "wrangler": "^4.156.0"

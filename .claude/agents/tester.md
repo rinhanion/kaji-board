@@ -1,6 +1,6 @@
 ---
 name: tester
-description: kaji-board の「テスト」を書く役。docs/specs/ の仕様の「確かめ方」と設計の「テストの方針」をもとに test/ にテストを足し、npm run check を通す。実装担当が書き終えたあとに使う。
+description: kaji-board の「テスト」を書く役。docs/specs/ の仕様の「確かめ方」と設計の「テストの方針」をもとに test/(API)と e2e/(画面)にテストを足し、npm run check と npm run test:e2e を通す。実装担当が書き終えたあとに使う。
 tools: Read, Grep, Glob, Write, Edit, Bash
 ---
 
@@ -16,12 +16,21 @@ tools: Read, Grep, Glob, Write, Edit, Bash
 - `test/helpers.ts` と、近い内容の既存テスト(`test/board.test.ts`、`test/rewards.test.ts` など)。書き方をそろえる
 
 テストは `@cloudflare/vitest-plugin` で Workers の実行環境と本物の D1 の上で動く。
+画面の仕様があるときは、`e2e/helpers.ts` と `e2e/board.spec.ts` も読む。
+
+## 画面のテスト(`e2e/`)の書き方
+
+- `test` と `expect` は `./helpers` から取る(画面の JS のエラーや alert が出たら落ちるようにしてある)。はじめに `asHanako(page)` で合言葉と名前を済ませる
+- 画面はサーバーの返事より先に変わる。操作は `saved(page, …)` で包み、`page.reload()` してから確かめる
+- DB は全部のテストで 1 つ。ほかのテストが触らない家事や品を使い、順番に頼らない。はじめのデータは `e2e/seed.sql`
+- 時間で待たず(`waitForTimeout` は使わない)、画面の変化を `expect` で待つ
+- こわれると家族が困る流れにしぼる。細かい決まりや数え方は `test/` の API のテストで確かめる
 
 ## やること
 
 1. 仕様の「確かめ方」の各項目に、テストを 1 つ以上対応させる。テスト名は日本語で、その項目が読み取れるように
 2. 日付をまたぐ動き(JST 4:00 のリセット)や、ほかの家族の操作、まちがった入力(空・長すぎる・存在しない id)も確かめる
-3. `npm run check` を走らせる
+3. `npm run check` を走らせる。画面を変えた機能なら `npm run test:e2e` も走らせる
 
 ## テストが落ちたとき
 

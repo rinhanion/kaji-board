@@ -11,7 +11,7 @@
   - GitHub のルールセット「main を守る」で、main への直接プッシュ・強制プッシュ・削除は断られる。PR と CI の `check` が通ることが必須で、マージは squash だけ
   - ブランチ名: `<種類>/<Issue 番号>-<短い説明>`(例: `feat/1-past-days`、`test/3-automated-tests`)
   - PR 本文に `Closes #<Issue 番号>` を書く。マージは squash で、ブランチは消す
-  - PR では GitHub Actions の `check`(`npm run check` と同じ)が走る。通ってからマージする
+  - PR では GitHub Actions の `check`(`npm run check` と、画面のテスト `npm run test:e2e`)が走る。通ってからマージする
   - 設計が合意できていれば、マージまで Claude が行ってよい
 - 機能づくりは、役割ごとのサブエージェント(`.claude/agents/`)に順に書かせる。本体は呼び出しと承認のとりつぎ、コミット・PR を受け持つ
   1. `spec-writer` が `docs/specs/<Issue 番号>-<名前>.md` に仕様を書く → 本人の承認
@@ -23,6 +23,7 @@
 - だれに届くか・何とぶつかるかがはっきりしない要求は、仕様の前に RDRA で考える(スキル `rdra`)。外側の層は本人に聞いて書くので、サブエージェントに任せない
 - RDRA の地図(`docs/rdra/1〜4`)は、今のシステムと合わせておく。API・テーブル・画面・決まりを変えたら、同じ PR で地図も直す。要件定義の差分の文書がある機能は、マージする PR で地図に畳む
 - 変更したら、コミットの前に `npm run check`(整形と lint・型チェック・RDRA の地図とコードの突き合わせ・フックとスクリプトのテスト・テスト)を通す
+- 画面(`public/`)を変えたら、`npm run test:e2e`(スマホの大きさのブラウザで動かすテスト)も通す。`check` には入っていないが、CI では必ず走る。画面の主な流れを足したり変えたりしたら、`e2e/` のテストも直す
 - 動きを変えたら、`test/` にテストを足す。テストは Workers の実行環境と本物の D1 の上で動く
 
 ## フック(`.claude/settings.json`)

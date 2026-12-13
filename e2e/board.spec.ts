@@ -1,0 +1,97 @@
+import type { Page } from '@playwright/test'
+import { asHanako, expect, LONG_PRESS, PASSPHRASE, saved, test } from './helpers'
+
+/** ボードの家事のカード */
+const card = (page: Page, title: string) => page.locator('#list .card').filter({ hasText: title })
+
+test('合言葉を入れて「私は○○」を選ぶと、ボードが出る', async ({ page }) => {
+  await page.goto('/')
+  await page.getByLabel('家族の合言葉').fill('ちがう合言葉')
+  await page.getByRole('button', { name: 'はじめる' }).tap()
+  await expect(page.getByRole('alert')).toHaveText('合言葉がちがいます')
+
+  await page.getByLabel('家族の合言葉').fill(PASSPHRASE)
+  await page.getByRole('button', { name: 'はじめる' }).tap()
+  const who = page.locator('#me-dialog')
+  await expect(who).toBeVisible()
+  await who.getByRole('button', { name: 'はなこ' }).tap()
+
+  await expect(who).toBeHidden()
+  await expect(page.getByRole('heading', { name: '今日の家事' })).toBeVisible()
+  await expect(page.locator('#me-btn')).toHaveText('はなこ')
+  await expect(page.locator('#list .card')).toHaveCount(5)
+
+  // 次に開いたときは、合言葉も名前も聞かれない
+  await page.reload()
+  await expect(page.locator('#me-btn')).toHaveText('はなこ')
+  await expect(page.locator('#login')).toBeHidden()
+  await expect(who).toBeHidden()
+})
+
+test('家事をタップすると完了になり、「元に戻す」で戻る', async ({ page }) => {
+  await asHanako(page)
+  await page.goto('/')
+  const laundry = card(page, '洗濯')
+  await expect(laundry).toHaveAttribute('aria-pressed', 'false')
+
+  await saved(page, () => laundry.tap())
+  await expect(page.locator('#toast-msg')).toHaveText('「洗濯」完了')
+  await page.reload()
+  await expect(laundry).toHaveAttribute('aria-pressed', 'true')
+  await expect(laundry).toContainText('はなこ')
+
+  // 完了のタップを「元に戻す」で取り消す(読み直すとトーストは消えるので、別の家事で)
+  const trash = card(page, 'ゴミ出し')
+  await saved(page, () => trash.tap())
+  await expect(trash).toHaveAttribute('aria-pressed', 'true')
+  await saved(page, () => page.getByRole('button', { name: '元に戻す' }).tap())
+  await page.reload()
+  await expect(trash).toHaveAttribute('aria-pressed', 'false')
+})
+
+test('長押しで「だれが やった?」が開き、ほかの人の名前で完了にできる', async ({ page }) => {
+  await asHanako(page)
+  await page.goto('/')
+  const dishes = card(page, '食器洗い')
+  await dishes.click(LONG_PRESS)
+  const who = page.locator('#who-dialog')
+  await expect(who).toBeVisible()
+  // 指を離したときにクリックが届く端末でも、長押しだけでは完了にならない
+  // (このブラウザでは届かないので、届いたことにして確かめる)
+  await dishes.dispatchEvent('click')
+  await expect(dishes).toHaveAttribute('aria-pressed', 'false')
+
+  // はじめは自分が選ばれているので、外して たろう にする
+  await who.getByRole('button', { name: 'はなこ' }).tap()
+  await who.getByRole('button', { name: 'たろう' }).tap()
+  await saved(page, () => who.getByRole('button', { name: 'これで完了' }).tap())
+  await expect(page.locator('#toast-msg')).toHaveText('「食器洗い」をたろうが完了')
+
+  await page.reload()
+  await expect(dishes).toHaveAttribute('aria-pressed', 'true')
+  await expect(dishes).toContainText('たろう')
+  await expect(dishes).not.toContainText('はなこ')
+})
+
+test('買い物メモに書いて、買ったにできる', async ({ page }) => {
+  await asHanako(page)
+  await page.goto('/')
+  await page.locator('#shop').tap()
+  const memo = page.locator('#shop-dialog')
+  await memo.getByLabel('品名').fill('ケチャップ')
+  await saved(page, () => memo.getByRole('button', { name: '追加' }).tap())
+  await memo.getByRole('button', { name: 'とじる' }).tap()
+  await expect(page.locator('#shop-items')).toHaveText('ケチャップ')
+
+  await page.reload()
+  await expect(page.locator('#shop-items')).toHaveText('ケチャップ')
+  await page.locator('#shop').tap()
+  const box = memo.getByRole('button', { name: 'ケチャップを買った' })
+  await saved(page, () => box.tap())
+
+  await page.reload()
+  await expect(page.locator('#shop-items')).not.toContainText('ケチャップ')
+  await page.locator('#shop').tap()
+  await expect(box).toHaveAttribute('aria-pressed', 'true')
+  await expect(memo.locator('.shop-row')).toContainText('はなこ が買った')
+})

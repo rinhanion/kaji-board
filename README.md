@@ -57,11 +57,25 @@ npm run dev                      # http://localhost:8787
 ```sh
 npm run check   # 整形と lint・型チェック・RDRA の地図とコードの突き合わせ・フックとスクリプトのテスト・テストをまとめて走らせる(変更したら毎回これ)
 npm run format  # 整形と、安全に直せる lint の指摘を直す
-npm test        # テストだけ
+npm test        # API のテストだけ
+npm run test:e2e  # 画面のテスト(10 秒ほど)。画面を変えたら走らせる
 ```
 
 テストは `@cloudflare/vitest-plugin` で Workers の実行環境の中で動き、D1 もローカルの本物を使う(`.dev.vars` は要らない)。
 日付の区切り、合言葉、チェックの付け外し、毎朝のリセットで記録が残ること、過去の日の付け外しと 7 日の範囲、集計の数え方、家族の色、「ありがとう」の決まり、ポイントの数え方と使い方、家事の担当、買い物メモ(同じ品名・上限・買った品が日付で見えなくなること・記録が残ること)を確かめる。
+
+#### 画面のテスト
+
+`e2e/` は Playwright で、スマホの大きさのブラウザを実際に動かす。合言葉と名前選び、タップで完了と「元に戻す」、長押しの「だれが やった?」、買い物メモ、集計とごほうびのページを確かめる。はじめての Mac では、先にブラウザを入れる。
+
+```sh
+npx playwright install --only-shell chromium
+```
+
+- 試し用の合言葉と、走らせるたびに作り直す専用の DB(`.wrangler/e2e`)を使う。ふだんの手元の DB と `.dev.vars`、本番には触らない
+- `npm run check` には入れていない(`check` は作業を終えるたびに走るので、速いままにする)。CI ではどちらも走り、落ちたらマージできない
+- 落ちたときは、そこまでの画面の記録が `test-results/` に残る。`npx playwright show-trace test-results/<テスト>/trace.zip` で見られる(CI では実行結果のページから落とせる)
+- 動かすのは Chromium だけ。iPhone の Safari だけで起きる不具合は見つけられない
 
 ### リセットを試す
 
@@ -145,14 +159,16 @@ npx wrangler d1 execute kaji-board-restored --remote --file "<書き出したフ
 ## ファイル
 
 ```
-.github/workflows/       CI(PR と main で npm run check)
+.github/workflows/       CI(PR と main で npm run check と画面のテスト)
 .claude/                 Claude Code のフック(決まりを機械的に守らせる)・役割ごとのサブエージェント・スキル
 CLAUDE.md                作業するときに守ること(流れ・本番反映・変えてはいけないもの)
 src/index.ts             API と Cron(Hono)
 public/                  画面(index.html, app.js, stats.html, stats.js, rewards.html, rewards.js, style.css, manifest, アイコン)
 migrations/              D1 のスキーマと初期データ
-test/                    テスト(vitest。npm run check)
-vitest.config.ts         テストの設定
+test/                    API のテスト(vitest。npm run check)
+e2e/                     画面のテスト(Playwright。npm run test:e2e)
+vitest.config.ts         API のテストの設定
+playwright.config.ts     画面のテストの設定(試し用のサーバーと DB)
 scripts/make-icons.mjs   PNG アイコンを作る(依存なし。npm run icons)
 scripts/check-rdra.mjs   RDRA の地図とコードのずれを見る(依存なし。npm run check の中で走る)
 scripts/backup-db.mjs    本番の DB を書き出す(依存なし。npm run db:backup)
