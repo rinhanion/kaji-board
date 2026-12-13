@@ -35,15 +35,15 @@ Claude Code のフックで、上の決まりの一部を機械的に止める�
 - main ブランチでの `git commit` は止まる
 - `.dev.vars` に触る編集・コマンドと、main に入っている `migrations/*.sql` の書き換え(編集と、`sed -i`・`>`・`mv`・`rm` などのコマンド)は止まる(コミットメッセージなど文章の中に書くのはよい)
 - 本番の D1 への `wrangler d1 execute --remote` は、`--command` で読むだけの SQL のときだけ通る
-- 本番への反映(`npm run deploy`・`npm run db:migrate:remote` と、その中身の `wrangler`)は、main にいて、反映されるファイルにコミットしていない変更が無いときだけ通る。ブランチの切り替えとは別のコマンドに分ける
+- 本番への反映(`npm run release`・`npm run deploy`・`npm run db:migrate:remote` と、その中身の `wrangler`)は、main にいて、反映されるファイルにコミットしていない変更が無いときだけ通る。ブランチの切り替えとは別のコマンドに分ける
 - フックはうっかりを防ぐもので、シェルの書き方をすべては見分けられない(変数や、スクリプトの中身は見ない)。止まらなくても、決まりは守る
 - フックを変えたら、`scripts/test-hooks.mjs` に「止まる・通る」のテストを足す
 
 ## 本番に反映する
 
 - マージしたあと、main で行う
-- `migrations/` を足したときは、先に `npm run db:migrate:remote`、そのあと `npm run deploy`(逆にすると、新しいコードが無いテーブルを読みにいく)
-- `npm run db:migrate:remote` は、先に本番の DB を Google ドライブに書き出す。書き出しが失敗したら、飛ばさずに原因を直す
+- `npm run release` で反映する。`npm run check` → migration(あれば。先に本番の DB を Google ドライブに書き出す)→ デプロイ → 本番の確認、の順に進み、失敗したら止まる。止まったら、`npm run deploy` などを直に走らせて飛ばさず、原因を直す
+- 本番で動いているコミットと、まだ反映していない変更は `npm run release -- --status` で見る
 - テストや文書だけの変更は、反映しなくてよい
 
 ## 変えてはいけないもの
