@@ -95,10 +95,31 @@ npx wrangler secret put FAMILY_PASSPHRASE   # 家族の合言葉を入力
 npm run deploy                         # https://kaji-board.<あなたのサブドメイン>.workers.dev
 ```
 
+2 回目からの反映は、下の「本番に反映する」のコマンドで行う。
+
 デプロイ後、家族のスマホでその URL を開き、合言葉を入れて「私は○○」を選ぶ。
 ホーム画面への追加は、iPhone は Safari の共有ボタン →「ホーム画面に追加」、Android は Chrome のメニュー →「ホーム画面に追加」。
 
 合言葉を変えるときは、もう一度 `npx wrangler secret put FAMILY_PASSPHRASE`。
+
+## 本番に反映する
+
+PR をマージして `git pull` した main で、1 つのコマンドを走らせる。
+
+```sh
+npm run release                 # 反映する
+npm run release -- --status     # 本番で動いているコミットと、まだ反映していない変更を見る
+```
+
+次の順に進み、失敗したらそこで止まる。
+
+1. main で、GitHub の main と同じで、反映されるファイルに変更が残っていないか確かめる
+2. `npm run check`
+3. 当てていない migration があれば、本番の DB を書き出してから当てる(コードより先。逆にすると、新しいコードが無いテーブルを読みにいく)
+4. デプロイする。コミットの番号と件名が、Cloudflare のデプロイの履歴に残る
+5. 本番の画面が新しくなり、合言葉なしの `/api/board` が 401 を返すまで待つ(直後は新旧が混ざるので、3 分ほどまでやり直す)
+
+反映したあとにおかしいと分かったら、`npx wrangler rollback` でコードを前の版に戻せる(DB の migration は戻らない)。
 
 ## ログの見方
 
@@ -159,7 +180,7 @@ npx wrangler d1 create kaji-board-restored
 npx wrangler d1 execute kaji-board-restored --remote --file "<書き出したファイル>"
 ```
 
-出てきた `database_id` と `database_name` を `wrangler.jsonc` に入れて、PR でマージしてから `npm run deploy` する。前の DB は、落ち着くまで消さない。
+出てきた `database_id` と `database_name` を `wrangler.jsonc` に入れて、PR でマージしてから `npm run release` する。前の DB は、落ち着くまで消さない。
 本番を書き換える操作なので、本人がターミナルで行う(Claude Code からは、フックが `--remote --file` を止める)。
 
 ## 無料枠の目安
@@ -189,7 +210,8 @@ playwright.config.ts     画面のテストの設定(試し用のサーバーと
 scripts/make-icons.mjs   PNG アイコンを作る(依存なし。npm run icons)
 scripts/check-rdra.mjs   RDRA の地図とコードのずれを見る(依存なし。npm run check の中で走る)
 scripts/backup-db.mjs    本番の DB を書き出す(依存なし。npm run db:backup)
-scripts/test-*.mjs       フックとバックアップのテスト(依存なし。npm run check の中で走る)
+scripts/release.mjs      本番に反映する(依存なし。npm run release)
+scripts/test-*.mjs       フック・バックアップ・反映のテスト(依存なし。npm run check の中で走る)
 docs/rdra/               RDRA の地図(要件の整理)と、要件定義の差分
 docs/specs/              機能ごとの仕様と設計
 wrangler.jsonc           Workers の設定(D1・Cron・静的アセット)

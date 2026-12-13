@@ -5,7 +5,17 @@
 // - main 以外のブランチや、コミットしていない変更があるときの、本番への反映
 import { statSync } from 'node:fs'
 import path from 'node:path'
-import { appliedMigrations, deny, git, migrationReason, projectDir, readInput, relPath, SECRET_REASON } from './lib.mjs'
+import {
+  appliedMigrations,
+  deny,
+  git,
+  migrationReason,
+  projectDir,
+  RELEASE_FILES,
+  readInput,
+  relPath,
+  SECRET_REASON,
+} from './lib.mjs'
 import { parseCommands, programOf } from './shell.mjs'
 
 const input = await readInput()
@@ -98,9 +108,12 @@ function isReadOnly(sql) {
   )
 }
 
-// 本番に反映するコマンドか(deploy と、本番への migration)
+// 本番に反映するコマンドか(release・deploy と、本番への migration)
 function isRelease({ name, args }) {
   if (args.some((a) => /^(--dry-run|--help|-h)$/.test(a))) return false
+  const isScript = (a) => /(^|\/)release\.mjs$/.test(a)
+  if ((/^(npm|pnpm|yarn)$/.test(name) && args.includes('release')) || (name === 'node' && args.some(isScript)))
+    return !args.includes('--status') // 見るだけ
   if (/^(npm|pnpm|yarn)$/.test(name)) return args.includes('deploy') || args.includes('db:migrate:remote')
   if (name !== 'wrangler') return false
   const words = wranglerWords(args)
@@ -138,7 +151,7 @@ for (const cmd of commands) {
     if (branch !== 'main') {
       deny(`本番への反映は、マージしたあと main で行う決まりです(CLAUDE.md)。今のブランチ: ${branch || '(なし)'}`)
     }
-    const dirty = git('status', '--porcelain', '--', 'src', 'public', 'migrations', 'package*.json', 'wrangler.jsonc')
+    const dirty = git('status', '--porcelain', '--', ...RELEASE_FILES)
     if (dirty) {
       deny(`コミットしていない変更が本番に出てしまうので止めました。先に PR でマージしてください。\n${dirty}`)
     }

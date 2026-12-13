@@ -108,6 +108,8 @@ describe('本番の D1 は読むだけ', () => {
 
 describe('本番への反映は、変更の残っていない main で行う', () => {
   const commands = [
+    'npm run release',
+    'node scripts/release.mjs',
     'npm run deploy',
     'npm run db:migrate:remote',
     'npx wrangler deploy',
@@ -140,6 +142,7 @@ describe('本番への反映は、変更の残っていない main で行う', (
     for (const command of [
       'npx wrangler deploy --dry-run',
       'npx wrangler deployments list',
+      'npm run release -- --status',
       'npm run db:migrate:local',
       'npm run dev',
       'gh issue create --title "npm run deploy を直す"',

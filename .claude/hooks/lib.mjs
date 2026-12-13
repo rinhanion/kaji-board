@@ -48,6 +48,9 @@ export function appliedMigrations() {
 export const migrationReason = (file) =>
   `${file} は本番に当て済みの migration なので書き換えない決まりです(CLAUDE.md)。変更は新しい番号のファイルを足してください。`
 
+// 本番への反映で出ていくファイル(scripts/release.mjs も使う)
+export const RELEASE_FILES = ['src', 'public', 'migrations', 'package*.json', 'wrangler.jsonc']
+
 // .dev.vars(合言葉などのシークレット)か。見本の .dev.vars.example は除く
 export function isSecretFile(rel) {
   const base = path.posix.basename(rel)
