@@ -19,5 +19,14 @@
   "triggers": {
     // Cron は UTC。19:00 UTC = 翌 4:00 JST
     "crons": ["0 19 * * *"]
+  },
+  // src/index.ts が出すログ(エラーとリセットの結果)を Cloudflare に残す。見方は README の「ログの見方」。
+  // アクセスごとの自動のログは、家族の IP アドレスなどが残りうるので切る
+  "observability": {
+    "enabled": true,
+    "logs": {
+      "enabled": true,
+      "invocation_logs": false
+    }
   }
 }

@@ -1,14 +1,21 @@
 import { env } from 'cloudflare:test'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { boardDate } from '../src/index'
-import { api, authCookie, daysAgo, find, names, request, runCron, seed, today } from './helpers'
+import {
+  api,
+  authCookie,
+  daysAgo,
+  find,
+  names,
+  request,
+  rewindBoardDate,
+  runCron,
+  seed,
+  today,
+  withFailure,
+} from './helpers'
 
 beforeEach(seed)
-
-// 日付が変わった状態をつくる: board_date を前の日に戻す
-async function rewindBoardDate(date: string) {
-  await env.DB.prepare("UPDATE meta SET value = ?1 WHERE key = 'board_date'").bind(date).run()
-}
 
 // その日の記録。name はやった人の名前を「・」でつないだもの(いなければ null)
 async function historyRows(date: string) {
@@ -19,16 +26,6 @@ async function historyRows(date: string) {
     .bind(date)
     .all<{ title: string; kind: string; name: string | null; doneAt: number | null }>()
   return results
-}
-
-// まとめて実行する文の 1 つを、トリガーで失敗させる
-async function withFailure(on: string, fn: () => Promise<void>) {
-  await env.DB.prepare(`CREATE TRIGGER test_fail BEFORE ${on} BEGIN SELECT RAISE(ABORT, 'test'); END`).run()
-  try {
-    await fn()
-  } finally {
-    await env.DB.prepare('DROP TRIGGER test_fail').run()
-  }
 }
 
 describe('家事の日付', () => {
