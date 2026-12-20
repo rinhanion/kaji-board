@@ -94,6 +94,45 @@ test('「これまでの号を見る」で、今月(途中)から新しい順に
   await expect(page.locator('#people')).toContainText('はなこ')
 })
 
+test('これまでの号から別の号を選んでブラウザで戻ると、見出しの号が URL の号に戻り、‹ › もそこから動く', async ({
+  page,
+}) => {
+  await asHanako(page)
+  const m = await months(page)
+  const issueMonth = page.locator('#issue-month')
+  const pick = async (label: string) => {
+    await page.getByRole('button', { name: 'これまでの号を見る' }).tap()
+    await page.locator('#backnumbers button').filter({ hasText: label }).tap()
+    await expect(page.getByRole('heading', { name: 'これまでの号' })).toBeHidden()
+  }
+
+  // 前の月の号 → 一覧で今月を選ぶ → 戻る: 前の月の号に戻る
+  await page.goto('/letter.html')
+  await expect(issueMonth).toHaveText(`${m.prev.slice(0, 4)}年 ${m.label(m.prev)}`)
+  await pick(m.label(m.now))
+  await expect(issueMonth).toContainText(`${m.label(m.now)}(途中)`)
+  await page.goBack()
+  await expect(page).toHaveURL(issueUrl(m.prev))
+  await expect(issueMonth).toHaveText(`${m.prev.slice(0, 4)}年 ${m.label(m.prev)}`)
+  await expect(page.getByRole('heading', { name: 'これまでの号' })).toBeHidden()
+  // 前の月は記録のある最初の月なので ‹ は押せず、› で 1 つ次の今月へ
+  await expect(page.getByRole('button', { name: '前の号' })).toBeDisabled()
+  await page.getByRole('button', { name: '次の号' }).tap()
+  await expect(issueMonth).toContainText(`${m.label(m.now)}(途中)`)
+  await expect(page).toHaveURL(issueUrl(m.now))
+
+  // 今月の号 → 一覧で前の月を選ぶ → 戻る: 今月の号に戻り、‹ で 1 つ前の前の月が開く
+  await pick(m.label(m.prev))
+  await expect(issueMonth).toHaveText(`${m.prev.slice(0, 4)}年 ${m.label(m.prev)}`)
+  await page.goBack()
+  await expect(page).toHaveURL(issueUrl(m.now))
+  await expect(issueMonth).toContainText(`${m.label(m.now)}(途中)`)
+  await page.getByRole('button', { name: '前の号' }).tap()
+  await expect(issueMonth).toHaveText(`${m.prev.slice(0, 4)}年 ${m.label(m.prev)}`)
+  await expect(page).toHaveURL(issueUrl(m.prev))
+  await expect(page.locator('#people')).toContainText('はなこ')
+})
+
 test('名前を選んでいない端末でも、同じ号が同じように出る', async ({ page }) => {
   const res = await page.request.post('/api/login', { data: { passphrase: PASSPHRASE } })
   expect(res.ok()).toBe(true)
