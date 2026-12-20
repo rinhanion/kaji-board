@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>ありがとう通信</title>
+  <meta name="theme-color" content="#F8FAFD" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#13171E" media="(prefers-color-scheme: dark)">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+JP:wght@400;500;700&display=swap">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <main class="screen stats">
+    <!-- 号の画面 -->
+    <section id="issue-view">
+      <header class="stats-head">
+        <a href="/" class="back">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+          ボード
+        </a>
+        <h1 class="title">ありがとう通信</h1>
+        <!-- ‹ › で 1 号ずつ動く -->
+        <div class="lt-nav">
+          <button id="prev-issue" class="day-btn" type="button" aria-label="前の号">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+          </button>
+          <p id="issue-month" class="lt-month"></p>
+          <button id="next-issue" class="day-btn" type="button" aria-label="次の号">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
+          </button>
+        </div>
+        <p id="span" class="date"></p>
+        <p id="unsettled" class="note" hidden>7日までは、あとから記録した分で数が変わることがあります</p>
+      </header>
+
+      <p id="loading" class="hint">読み込み中…</p>
+      <p id="error" class="offline" hidden></p>
+      <p id="empty" class="hint no-record" hidden>この月の記録はまだありません。<br>毎朝 4時に、前の日の記録がたまります</p>
+
+      <div id="content" hidden>
+        <p id="lead" class="lt-lead"></p>
+
+        <section id="tiles" class="stat-tiles">
+          <div id="done-tile" class="tile">
+            <p class="tile-label">みんなで終わらせた家事</p>
+            <p class="tile-num"><span id="done"></span><small>件</small></p>
+            <p id="done-sub" class="tile-sub"></p>
+          </div>
+          <div id="together-tile" class="tile">
+            <p class="tile-label">2人以上で一緒に</p>
+            <p class="tile-num"><span id="together"></span><small>件</small></p>
+            <p class="tile-sub">手を貸しあえた家事</p>
+          </div>
+        </section>
+        <p id="no-done" class="hint" hidden>この月は、完了した家事の記録がありません</p>
+
+        <section id="people-sec" class="stat-sec">
+          <h2>一人ずつのありがとう</h2>
+          <div id="people" class="lt-cards"></div>
+          <p class="note">並びは家族の並び順です。一緒にやった家事は、それぞれ 1回と数えます</p>
+        </section>
+
+        <section id="good-sec" class="stat-sec">
+          <h2>うまくいっていること</h2>
+          <ul id="good" class="lt-points"></ul>
+        </section>
+
+        <section id="next-sec" class="stat-sec">
+          <h2>次にみんなで挑戦したいこと</h2>
+          <ul id="next" class="lt-points"></ul>
+        </section>
+      </div>
+
+      <button id="list-btn" class="btn lt-more" type="button">これまでの号を見る</button>
+    </section>
+
+    <!-- これまでの号(#list のとき) -->
+    <section id="list-view" hidden>
+      <header class="stats-head">
+        <a id="list-back" href="/letter.html" class="back">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+          ありがとう通信
+        </a>
+        <h1 class="title">これまでの号</h1>
+      </header>
+      <div id="backnumbers"></div>
+      <p class="note">記録をつけ始めた月から並びます。号は開くたびに、その月の記録から作ります</p>
+    </section>
+  </main>
+
+  <script src="/letter.js"></script>
+</body>
+</html>

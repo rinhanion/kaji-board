@@ -198,7 +198,9 @@ type TaskRow = { ownerId: number | null; ownerName: string | null; ownerColor: n
 
 // today は家事の日付。操作と同じ日付で一覧を返したいときに渡す
 async function getBoard(db: D1Database, today = boardDate()) {
-  const [members, tasks, doers, thanks, shopping] = await db.batch([
+  const thisMonth = today.slice(0, 7)
+  const prevMonth = shiftMonth(thisMonth, -1)
+  const [members, tasks, doers, thanks, shopping, letter] = await db.batch([
     db.prepare('SELECT id, name, color FROM members ORDER BY sort, id'),
     // 担当は今の家族の名前と色で出す(担当なし・今日だけのタスクは null)
     db.prepare(
@@ -228,9 +230,15 @@ async function getBoard(db: D1Database, today = boardDate()) {
          ORDER BY s.bought_at IS NOT NULL, s.id`,
       )
       .bind(today),
+    // ありがとう通信のお知らせ: 前の月に記録が 1 件でもあるか(索引で 1 行見るだけ)
+    db
+      .prepare('SELECT EXISTS (SELECT 1 FROM history WHERE date >= ?1 AND date < ?2) AS has')
+      .bind(`${prevMonth}-01`, `${thisMonth}-01`),
   ])
   return {
     date: today,
+    // お知らせを出す号の月。前の月に記録が無ければ null(件数や名前は入れない)
+    letterMonth: (letter.results[0] as { has: number } | undefined)?.has ? prevMonth : null,
     members: members.results,
     tasks: withDoers(
       (tasks.results as TaskRow[]).map(({ ownerId, ownerName, ownerColor, ...t }) => ({
@@ -796,6 +804,184 @@ app.get('/api/stats', async (c) => {
   const range = c.req.query('range') ?? '30'
   if (!(range in STATS_RANGES)) return c.json({ error: 'range は 7・30・all のどれかです' }, 400)
   return c.json({ range, ...(await getStats(c.env.DB, STATS_RANGES[range])) })
+})
+
+// ---------- ありがとう通信 ----------
+
+// 月(YYYY-MM)を n か月ずらす(マイナスなら前)
+export function shiftMonth(ym: string, n: number): string {
+  const [y, m] = ym.split('-').map(Number)
+  const i = y * 12 + (m - 1) + n
+  return `${String(Math.floor(i / 12)).padStart(4, '0')}-${String((i % 12) + 1).padStart(2, '0')}`
+}
+
+// 日付(YYYY-MM-DD)を n 日ずらす
+function shiftDay(date: string, n: number): string {
+  const [y, m, d] = date.split('-').map(Number)
+  return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10)
+}
+
+// 号の期間。today は家事の日付、firstDate は記録のある最初の日。
+// end は数える期間の終わり(この日は含めない)。今月の号は今日の分を入れず、昨日まで。
+// unsettled は、過去の日を付け外しできる 7 日のうちに、この号の日がまだ入っているか
+export function letterRange(month: string, today: string, firstDate: string | null) {
+  const start = `${month}-01`
+  const next = `${shiftMonth(month, 1)}-01`
+  const current = month === today.slice(0, 7)
+  const end = current ? today : next
+  return {
+    from: firstDate && firstDate > start ? firstDate : start,
+    to: shiftDay(end, -1),
+    end,
+    current,
+    unsettled: !current && shiftDay(today, -HISTORY_DAYS) < next,
+  }
+}
+
+// 開く号の月。param を省いたら前の月(見られる範囲の外なら、範囲に寄せる)。
+// 見られるのは firstMonth(記録が無ければ今月)〜今月。範囲の外・形がちがうときは null
+export function pickMonth(param: string | undefined, today: string, firstMonth: string | null): string | null {
+  const thisMonth = today.slice(0, 7)
+  const oldest = firstMonth && firstMonth < thisMonth ? firstMonth : thisMonth
+  if (param === undefined) {
+    const prev = shiftMonth(thisMonth, -1)
+    if (prev < oldest) return oldest
+    return prev
+  }
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(param)) return null
+  return param >= oldest && param <= thisMonth ? param : null
+}
+
+// 曜日ごとの割合(画面に出す整数の %)から、いちばん高い・低い曜日を選ぶ。
+// 7 曜日のどれかが 2 日より少なければ null
+function letterWeek(rows: { wday: number; days: number; total: number; done: number }[]) {
+  if (rows.length < 7 || rows.some((r) => r.days < 2)) return null
+  const rates = rows.map((r) => ({ wday: r.wday, rate: Math.round((r.done / r.total) * 100) }))
+  const max = Math.max(...rates.map((r) => r.rate))
+  const min = Math.min(...rates.map((r) => r.rate))
+  if (max === min) return { best: null, worst: null }
+  const pick = (rate: number) => ({ days: rates.filter((r) => r.rate === rate).map((r) => r.wday), rate })
+  return { best: pick(max), worst: min === 100 ? null : pick(min) }
+}
+
+// 号 1 つぶん。記録(history)から開くたびに数え、保存しない。見られない号なら null
+async function getLetter(db: D1Database, param: string | undefined) {
+  const today = boardDate()
+  const first = await db
+    .prepare(
+      `SELECT (SELECT MIN(date) FROM history WHERE date < ?1) AS firstDate,
+         (SELECT MIN(h.date) FROM history_thanks x JOIN history h ON h.id = x.history_id WHERE h.date < ?1) AS thanksFrom`,
+    )
+    .bind(today)
+    .first<{ firstDate: string | null; thanksFrom: string | null }>()
+  const firstDate = first?.firstDate ?? null
+  const thanksFrom = first?.thanksFrom ?? null
+  const firstMonth = firstDate?.slice(0, 7) ?? null
+  const month = pickMonth(param, today, firstMonth)
+  if (!month) return null
+  const { from, to, end, current, unsettled } = letterRange(month, today, firstDate)
+
+  const range = 'h.date >= ?1 AND h.date < ?2'
+  const who = 'd.member_id AS memberId, CASE WHEN d.member_id = 0 THEN d.name END AS zeroName'
+  const bind = [`${month}-01`, end]
+  const [summary, week, people, chores, rarest, thanks] = await db.batch([
+    // みんなで: 毎日の家事・今日だけ・やった人なしの完了をまとめて数える。一緒にやった家事も 1 件
+    db
+      .prepare(
+        `SELECT COUNT(DISTINCT h.date) AS days, COUNT(h.done_at) AS done,
+           COALESCE(SUM(h.done_at IS NOT NULL AND (SELECT COUNT(*) FROM history_doers n WHERE n.history_id = h.id) >= 2), 0) AS together
+         FROM history h WHERE ${range}`,
+      )
+      .bind(...bind),
+    // 曜日ごと。分母は記録された家事の数(未完了も入る)。日ごとの割合は平均しない
+    db
+      .prepare(
+        `SELECT CAST(strftime('%w', h.date) AS INTEGER) AS wday, COUNT(DISTINCT h.date) AS days,
+           COUNT(*) AS total, COUNT(h.done_at) AS done
+         FROM history h WHERE ${range} GROUP BY wday`,
+      )
+      .bind(...bind),
+    // やった人ごと。一緒にやってもそれぞれ 1 回。並びは家族の並び順(回数の順にしない)、消した家族はそのあと
+    db
+      .prepare(
+        `SELECT ${who}, COALESCE(m.name, d.name) AS name, COALESCE(m.color, 0) AS color, COUNT(*) AS count
+         FROM history_doers d JOIN history h ON h.id = d.history_id LEFT JOIN members m ON m.id = d.member_id
+         WHERE h.done_at IS NOT NULL AND ${range}
+         GROUP BY ${DOER_KEY} ORDER BY m.sort IS NULL, m.sort, d.member_id`,
+      )
+      .bind(...bind),
+    // 人ごとの、よくやった家事。毎日の家事は家事ごと(今の名前、消されていれば最後に記録した名前)、
+    // 今日だけのタスクは同じ名前をまとめる。同じ回数ならボードの並び順(今の毎日の家事 → 消した毎日の家事 → 今日だけは先に足した順)
+    db
+      .prepare(
+        `SELECT ${who},
+           CASE WHEN h.kind = 'daily'
+             THEN COALESCE(t.title, (SELECT y.title FROM history y WHERE y.task_id = h.task_id ORDER BY y.date DESC LIMIT 1))
+             ELSE h.title END AS title,
+           COUNT(*) AS count
+         FROM history_doers d JOIN history h ON h.id = d.history_id
+           LEFT JOIN tasks t ON t.id = h.task_id AND h.kind = 'daily'
+         WHERE h.done_at IS NOT NULL AND ${range}
+         GROUP BY ${DOER_KEY}, h.kind, CASE WHEN h.kind = 'daily' THEN h.task_id ELSE h.title END
+         ORDER BY count DESC, h.kind = 'once', t.id IS NULL, t.sort, MIN(h.id)`,
+      )
+      .bind(...bind),
+    // 実施日の割合がいちばん低い、今ある毎日の家事。同じ割合ならボードの並び順
+    db
+      .prepare(
+        `SELECT t.title, COUNT(*) AS total, COUNT(h.done_at) AS done
+         FROM history h JOIN tasks t ON t.id = h.task_id
+         WHERE h.kind = 'daily' AND ${range}
+         GROUP BY h.task_id ORDER BY COUNT(h.done_at) * 1.0 / COUNT(*), t.sort, t.id LIMIT 1`,
+      )
+      .bind(...bind),
+    // ありがとうが押された回数。送った家事の日付の月に数える
+    db
+      .prepare(
+        `SELECT COUNT(*) AS n FROM history_thanks x JOIN history h ON h.id = x.history_id
+         WHERE h.done_at IS NOT NULL AND ${range}`,
+      )
+      .bind(...bind),
+  ])
+
+  type Who = { memberId: number; zeroName: string | null }
+  const keyOf = (r: Who) => `${r.memberId}:${r.zeroName ?? ''}`
+  const s = summary.results[0] as { days: number; done: number; together: number }
+  const choreRows = chores.results as (Who & { title: string })[]
+  const rare = rarest.results[0] as { title: string; total: number; done: number } | undefined
+  return {
+    month,
+    today,
+    firstMonth,
+    current,
+    from,
+    to,
+    unsettled,
+    days: s.days,
+    done: s.done,
+    together: s.together,
+    people: (people.results as (Who & { name: string; color: number; count: number })[]).map((p) => ({
+      name: p.name,
+      color: p.color,
+      count: p.count,
+      // 家事の名前だけを 3 つまで(回数は返さない)
+      chores: choreRows
+        .filter((r) => keyOf(r) === keyOf(p))
+        .slice(0, 3)
+        .map((r) => r.title),
+    })),
+    week: letterWeek(week.results as { wday: number; days: number; total: number; done: number }[]),
+    rarest: rare && rare.done < rare.total ? rare : null,
+    // ありがとうの記録が無い時期(はじめて送った家事の月より前)の号は null
+    thanks:
+      thanksFrom && month >= thanksFrom.slice(0, 7) ? ((thanks.results[0] as { n: number } | undefined)?.n ?? 0) : null,
+  }
+}
+
+app.get('/api/letter', async (c) => {
+  const letter = await getLetter(c.env.DB, c.req.query('month'))
+  if (!letter) return c.json({ error: 'この号は見られません' }, 400)
+  return c.json(letter)
 })
 
 // ---------- ごほうび(ポイントを使う) ----------
