@@ -6,6 +6,8 @@ test-results/
 !.dev.vars.example
 .DS_Store
 .claude/settings.local.json*
+# Claude Code の作業用フォルダ(中の biome.jsonc を Biome が読み、check が落ちるため)
+.claude/worktrees/
 # 本番の DB の書き出し(家族の記録が入る。公開リポジトリなので絶対に入れない)
 backups/
 kaji-board-*.sql
