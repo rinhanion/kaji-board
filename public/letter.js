@@ -71,9 +71,9 @@ let letter = null
 let seq = 0 // 号を続けて切り替えたとき、古い結果で上書きしないため
 let fromIssue = false // 号の画面の「これまでの号を見る」から一覧を開いたか(戻るで号に戻せる)
 
-// URL の ?month=。無ければ undefined(サーバーが前の月を選ぶ)
+// URL の ?month=。無い・空なら undefined(サーバーが前の月を選ぶ)
 function urlMonth() {
-  return new URLSearchParams(location.search).get('month') ?? undefined
+  return new URLSearchParams(location.search).get('month') || undefined
 }
 
 // ‹ › を押せるか。見られるのは、記録のある最初の月(無ければ今月)から今月まで
@@ -284,6 +284,14 @@ $('#list-back').addEventListener('click', (e) => {
 window.addEventListener('hashchange', () => {
   if (location.hash !== '#list') fromIssue = false
   showView()
+})
+// ブラウザの戻る・進むで URL が変わったら、画面と号を URL に合わせる
+// (一覧から別の号を選んだあとに戻ると、hash は空のまま ?month= だけが変わる)
+window.addEventListener('popstate', () => {
+  if (location.hash !== '#list') fromIssue = false
+  showView()
+  const month = urlMonth()
+  if (month && letter && month !== letter.month) load()
 })
 
 showView()

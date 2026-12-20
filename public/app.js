@@ -442,6 +442,7 @@ function closeNotice() {
   if (!month) return
   setLetterSeen(month)
   noticeClosed = month
+  $('#notice').hidden = true // 「読む」で移ったあと、戻るボタンで戻ったときに一瞬見えないように
 }
 
 $('#notice-close').addEventListener('click', () => {
