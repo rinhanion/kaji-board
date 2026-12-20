@@ -5,6 +5,7 @@ const POLL_MS = 20_000
 const UNDO_MS = 5_000
 const LONG_PRESS_MS = 500
 const ME_KEY = 'kaji_me'
+const LETTER_KEY = 'kaji_letter_seen' // ボードのお知らせを開いた・閉じた、ありがとう通信の号の月(YYYY-MM)
 const HISTORY_DAYS = 7 // さかのぼれる日数(サーバーと合わせる)
 const SHOPPING_MAX = 50 // 買い物メモの、まだ買っていない品の上限(サーバーと合わせる)
 
@@ -22,7 +23,7 @@ const $as = (sel, _type) => /** @type {T} */ (document.querySelector(sel))
 /**
  * サーバーから受け取るボード(GET /api/board などの返り値)
  * @typedef {{ id: number, name: string, color: number }} Member
- * @typedef {{ date: string, members: Member[], tasks: any[], shopping: any[], points: any[], yenPerPoint: number }} Board
+ * @typedef {{ date: string, members: Member[], tasks: any[], shopping: any[], points: any[], yenPerPoint: number, letterMonth: string | null }} Board
  */
 
 /** @type {Board} 読み込むまでは undefined。描画は読み込んだあと(apply のあと)にだけ呼ぶ */
@@ -48,6 +49,8 @@ let shopFlashId = null // 「もうあります」で光らせる買い物メモ
 let buyerItemId = null // 「だれが買った?」で選んでいる品
 /** @type {number | null} */
 let ownerTaskId = null // 「だれの担当?」で選んでいる家事
+/** @type {string | null} */
+let noticeClosed = null // この場で閉じたお知らせの号の月(端末に覚えられないときも、その場では消す)
 
 // ---------- 小さな道具 ----------
 
@@ -92,6 +95,18 @@ function setMe(id) {
   try {
     if (id) localStorage.setItem(ME_KEY, String(id))
     else localStorage.removeItem(ME_KEY)
+  } catch {}
+}
+function getLetterSeen() {
+  try {
+    return localStorage.getItem(LETTER_KEY) || null
+  } catch {
+    return null
+  }
+}
+function setLetterSeen(month) {
+  try {
+    localStorage.setItem(LETTER_KEY, month)
   } catch {}
 }
 function meMember() {
@@ -225,6 +240,7 @@ function apply(data) {
     shopping: data.shopping ?? [],
     points: data.points ?? [],
     yenPerPoint: data.yenPerPoint ?? 10,
+    letterMonth: data.letterMonth ?? null, // 古いサーバーなら null(お知らせを出さない)
   }
   if (getMe() && !meMember()) setMe(null) // 自分の名前が消されていたら選び直し
   render()
@@ -262,6 +278,7 @@ function render() {
   $('#fab').hidden = back > 0
   $('#shop').hidden = back > 0 // 買い物メモは今の話なので、過去の日は隠す
   $('#no-record').hidden = !(back > 0 && past && past.tasks.length === 0)
+  renderNotice(back)
 
   const tasks = viewTasks()
   const total = tasks.length
@@ -390,6 +407,48 @@ function taskItem(t) {
     del,
   )
 }
+
+// ---------- お知らせ ----------
+
+// 出すお知らせを 1 つ返す(無ければ null)。今は、ありがとう通信の前の月の号ができたことだけ。
+// その端末でその号を開いたか閉じたら出さない。覚えている号より新しい号になると、また出る
+function currentNotice() {
+  const month = board.letterMonth
+  if (!month || noticeClosed === month) return null
+  const seen = getLetterSeen()
+  if (seen && seen >= month) return null
+  return {
+    month,
+    text: `ありがとう通信 ${Number(month.slice(5))}月号ができました`,
+    sub: '先月の家事をふりかえろう',
+    href: `/letter.html?month=${month}`,
+  }
+}
+
+// 過去の日を見ている間は出さない
+function renderNotice(back) {
+  const notice = back > 0 ? null : currentNotice()
+  $('#notice').hidden = !notice
+  if (!notice) return
+  $('#notice').dataset.month = notice.month
+  $('#notice-text').textContent = notice.text
+  $('#notice-sub').textContent = notice.sub
+  $as('#notice-go', HTMLAnchorElement).href = notice.href
+}
+
+// 開いた・閉じた号を覚える(「読む」でも先に覚え、戻るボタンで戻ったときに残って見えないようにする)
+function closeNotice() {
+  const month = $('#notice').dataset.month
+  if (!month) return
+  setLetterSeen(month)
+  noticeClosed = month
+}
+
+$('#notice-close').addEventListener('click', () => {
+  closeNotice()
+  render()
+})
+$('#notice-go').addEventListener('click', closeNotice) // そのままページを移る
 
 // ---------- 操作 ----------
 

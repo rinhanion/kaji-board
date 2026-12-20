@@ -77,6 +77,15 @@
       </button>
     </header>
 
+    <!-- お知らせ(ありがとう通信の号ができたとき)。名前や数は出さない。app.js が出し分ける -->
+    <div id="notice" class="board-notice" role="status" hidden>
+      <p class="board-notice-text"><span id="notice-text"></span><small id="notice-sub"></small></p>
+      <a id="notice-go" class="btn primary" href="/letter.html">読む</a>
+      <button id="notice-close" class="board-notice-x" type="button" aria-label="お知らせを閉じる">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
+
     <div id="past-bar" class="past-bar" hidden>
       <p>過去の日です。やり忘れたチェックを、あとから付けられます</p>
       <button id="today-btn" type="button" class="btn primary">今日に戻る</button>
@@ -204,8 +213,9 @@
     </section>
     <section>
       <h3>記録</h3>
-      <p class="hint">昨日までの記録から、完了の割合や、だれが何をやったかを見られます。</p>
+      <p class="hint">昨日までの記録から、完了の割合や、だれが何をやったかを見られます。ひと月ごとのありがとう通信も読めます。</p>
       <a href="/stats.html" class="btn link-btn">集計を見る</a>
+      <a href="/letter.html" class="btn link-btn">ありがとう通信を読む</a>
     </section>
   </dialog>
 
