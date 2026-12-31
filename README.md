@@ -140,6 +140,13 @@ Cloudflare のダッシュボード →「Workers & Pages」→ `kaji-board` →
 - 合言葉・Cookie・家族の名前・家事や品の名前は、ログに出さない。アクセスごとの自動のログも、家族の IP アドレスなどが残りうるので切ってある(`wrangler.jsonc` の `invocation_logs`)
 - 起きたことを知らせる仕組み(メールなど)は無い。気になったときに見にいく
 
+## 依存の更新
+
+Dependabot(`.github/dependabot.yml`)が、npm と GitHub Actions の更新を月 1 回、まとめた PR で出す。大きな版の更新だけは 1 つずつ別の PR になる。
+脆弱性は `npm audit` で見る。直せる版が無い間はマージが止まってしまうので、`npm run check` には入れていない。
+
+`package.json` の `overrides` は、`miniflare`(`wrangler` とテストが使う)が脆弱性のある `ws` を固定しているための差し替え。`npm view miniflare dependencies.ws` が 8.23.4 以上になったら消す。
+
 ## バックアップと戻し方
 
 本番の DB(家族の名前と家事の記録)を、Mac の Google ドライブの「マイドライブ/バックアップ/kaji-board」に書き出す。書き出したファイルは自動では消さない。
