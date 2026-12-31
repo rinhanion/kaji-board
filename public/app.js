@@ -30,6 +30,13 @@ const $as = (sel, _type) => /** @type {T} */ (document.querySelector(sel))
 let board
 let version = 0 // 操作のたびに増やす。古いポーリング結果で上書きしないため
 let pending = 0
+/** @type {{ date: string | null, optimistic: (b: any) => void }[]} 先に画面を変えて、まだ返事を待っている操作(date は過去の日の操作ならその日、今日や設定の操作なら null) */
+let waiting = []
+/** @type {{ data: any, v: number } | null} サーバーから最後に受け取ったボード。届かなかった操作を戻すのに使う */
+let confirmedBoard = null
+/** @type {Map<string, { data: any, v: number }>} 同じく、過去の日の記録(日付ごと) */
+const confirmedPast = new Map()
+let undrawn = false // 受け取ったが、あとの操作があったので描いていない返事がある
 /** @type {number | null} */
 let pendingCheckId = null // 名前を選ぶ前にタップした家事
 /** @type {number | null} */
@@ -151,6 +158,7 @@ function taskBase() {
 // ---------- 通信 ----------
 
 class Unauthorized extends Error {}
+class Offline extends Error {} // サーバーに届かなかった
 
 async function api(method, path, body) {
   const res = await fetch(path, {
@@ -158,13 +166,16 @@ async function api(method, path, body) {
     headers: body ? { 'content-type': 'application/json' } : undefined,
     body: body ? JSON.stringify(body) : undefined,
     credentials: 'same-origin',
+  }).catch(() => {
+    throw new Offline('通信できません')
   })
   if (res.status === 401) {
     showLogin()
     throw new Unauthorized()
   }
-  const data = await res.json().catch(() => ({}))
-  if (!res.ok) throw new Error(data.error || `通信エラー (${res.status})`)
+  const data = await res.json().catch(() => null)
+  if (!res.ok) throw new Error(data?.error || `通信エラー (${res.status})`)
+  if (!data) throw new Offline('通信できません') // 返事の途中で切れた
   return data
 }
 
@@ -188,18 +199,33 @@ async function refresh() {
   }
 }
 
+// 操作が変える相手(今日のボードか、過去の日の記録)。その日をもう見ていなければ null
+function targetOf(date) {
+  if (!date) return board
+  return past?.date === date ? past : null
+}
+
 // 画面を先に変えてからサーバーに送る。返ってきた最新の状態で描き直す
 async function mutate(optimistic, method, path, body) {
   const v = ++version
   pending++
-  if (optimistic && view()) {
-    optimistic(view())
-    render()
-  }
+  const op = { date: path.startsWith('/api/history/') ? pastDate : null, optimistic }
+  const settle = () => (waiting = waiting.filter((x) => x !== op))
   try {
+    const target = targetOf(op.date)
+    if (optimistic && target) {
+      waiting.push(op)
+      optimistic(target)
+      render()
+    }
     const data = await api(method, path, body)
+    settle()
     setOffline(false)
     if (v === version) apply(data)
+    else {
+      remember(data, v)
+      undrawn = true
+    }
     // 過去の日の操作ではボード(ポイント)が返ってこないので、読み直す
     if (data.past)
       api('GET', '/api/board').then(
@@ -208,23 +234,61 @@ async function mutate(optimistic, method, path, body) {
       )
     return data
   } catch (e) {
+    settle()
     if (e instanceof Unauthorized) return null
+    rollback()
+    hideToast() // できていない操作は「元に戻す」が要らない
+    if (e instanceof Offline) {
+      setOffline(true)
+      // 帯はシートや設定の裏に隠れるので、開いているときは alert で知らせる
+      if (document.querySelector('dialog[open]')) alert('通信できません。つながってから、もう一度お試しください')
+      return null
+    }
     alert(e.message)
     await refreshNow()
     return null
   } finally {
     pending--
+    if (pending === 0 && undrawn) {
+      undrawn = false
+      refresh()
+    }
   }
 }
 
 async function refreshNow() {
   try {
-    apply(await api('GET', '/api/board'))
-    if (pastDate) apply(await api('GET', `/api/history/${pastDate}`))
+    const v = version
+    apply(await api('GET', '/api/board'), v)
+    if (pastDate) apply(await api('GET', `/api/history/${pastDate}`), v)
   } catch {}
 }
 
-function apply(data) {
+// サーバーから受け取った状態を写しておく(board と past は、返事の前に書きかえるため)。v は頼んだときの version。
+// 続けて操作したとき、先の操作の返事があとから届いても、新しいほうを残す
+function remember(data, v) {
+  const last = data.past ? confirmedPast.get(data.past.date) : confirmedBoard
+  if (last && last.v > v) return
+  const next = { data: structuredClone(data), v }
+  if (data.past) confirmedPast.set(data.past.date, next)
+  else confirmedBoard = next
+}
+
+// できなかった操作を取り消す: 最後に受け取った状態に戻し、まだ返事を待っている操作だけをもう一度のせる
+function rollback() {
+  if (!confirmedBoard) return
+  board = toBoard(structuredClone(confirmedBoard.data))
+  const p = pastDate && confirmedPast.get(pastDate)
+  past = p ? structuredClone(p.data.past) : null
+  for (const op of waiting) {
+    const target = targetOf(op.date)
+    if (target) op.optimistic(target)
+  }
+  render()
+}
+
+function apply(data, v = version) {
+  remember(data, v)
   if (data.past) {
     // 返ってくるまでに別の日へ移っていたら捨てる
     if (data.past.date === pastDate) {
@@ -233,7 +297,14 @@ function apply(data) {
     }
     return
   }
-  board = {
+  board = toBoard(data)
+  if (getMe() && !meMember()) setMe(null) // 自分の名前が消されていたら選び直し
+  render()
+}
+
+/** @returns {Board} */
+function toBoard(data) {
+  return {
     date: data.date,
     members: data.members,
     tasks: data.tasks,
@@ -242,8 +313,6 @@ function apply(data) {
     yenPerPoint: data.yenPerPoint ?? 10,
     letterMonth: data.letterMonth ?? null, // 古いサーバーなら null(お知らせを出さない)
   }
-  if (getMe() && !meMember()) setMe(null) // 自分の名前が消されていたら選び直し
-  render()
 }
 
 // ---------- 描画 ----------
@@ -925,9 +994,12 @@ async function showDay(back) {
   render()
   if (!pastDate) return
   try {
-    apply(await api('GET', `/api/history/${pastDate}`))
+    const v = version
+    apply(await api('GET', `/api/history/${pastDate}`), v)
   } catch (e) {
-    if (!(e instanceof Unauthorized)) alert(e.message)
+    if (e instanceof Offline)
+      setOffline(true) // つながったら、ポーリングで描かれる
+    else if (!(e instanceof Unauthorized)) alert(e.message)
   }
 }
 function currentBack() {
@@ -992,7 +1064,17 @@ $('#add-form').addEventListener('submit', (e) => {
   $as('#add-dialog', HTMLDialogElement).close()
   const tempId = -Date.now()
   mutate(
-    (b) => b.tasks.push({ id: tempId, title, kind: 'once', sort: 0, doneAt: null, doers: [], createdAt: Date.now() }),
+    (b) =>
+      b.tasks.push({
+        id: tempId,
+        title,
+        kind: 'once',
+        sort: 0,
+        doneAt: null,
+        doers: [],
+        thanks: [],
+        createdAt: Date.now(),
+      }),
     'POST',
     '/api/tasks',
     { title, kind: 'once' },
@@ -1227,7 +1309,8 @@ function moveChore(i, dir) {
   editMutate(
     (b) => {
       ids.forEach((id, n) => {
-        b.tasks.find((t) => t.id === id).sort = n + 1
+        const t = b.tasks.find((x) => x.id === id)
+        if (t) t.sort = n + 1
       })
     },
     'POST',

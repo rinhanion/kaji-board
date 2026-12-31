@@ -6,14 +6,16 @@ export const HANAKO = 1 // e2e/seed.sql の members.id
 /**
  * どのテストでも、画面の JS のエラー・console のエラー・エラーを知らせる alert が 1 つでも出たら落とす。
  * (alert は Playwright が黙って閉じるので、ここで見ないと気づけない)
+ * 出るのが正しいものは、test.use({ okProblems: [...] }) で文言の一部を渡す
  */
-export const test = base.extend({
-  page: async ({ page }, use) => {
+export const test = base.extend<{ okProblems: string[] }>({
+  okProblems: [[], { option: true }],
+  page: async ({ page, okProblems }, use) => {
     const problems: string[] = []
     page.on('pageerror', (e) => problems.push(`JS のエラー: ${e.message}`))
     page.on('console', (m) => {
-      // 合言葉を入れる前の 401 は、ふつうの動き
-      if (m.type() === 'error' && !m.text().includes('401')) problems.push(`console: ${m.text()}`)
+      // 合言葉を入れる前の 401 と、テストで通信を切ったときの記録は、ふつうの動き
+      if (m.type() === 'error' && !/401|ERR_INTERNET_DISCONNECTED/.test(m.text())) problems.push(`console: ${m.text()}`)
     })
     page.on('dialog', async (d) => {
       if (d.type() === 'alert') problems.push(`alert: ${d.message()}`)
@@ -22,7 +24,7 @@ export const test = base.extend({
     // 外の書体は読みにいかない(通信の具合でテストが落ちないように)
     await page.route(/fonts\.(googleapis|gstatic)\.com/, (r) => r.fulfill({ contentType: 'text/css', body: '' }))
     await use(page)
-    expect(problems).toEqual([])
+    expect(problems.filter((p) => !okProblems.some((ok) => p.includes(ok)))).toEqual([])
   },
 })
 
