@@ -129,3 +129,30 @@ test('過去の日を見ているときも、設定で毎日の家事を並べ�
   await saved(page, () => page.locator('#edit-chores').getByRole('button', { name: '下へ' }).first().tap())
   await expect(names.nth(0)).toHaveValue(first)
 })
+
+test('設定を開いている間に、ほかの端末で家事が消えても、↑ を押した家事が動く', async ({ page }) => {
+  await asHanako(page)
+  const add = async (title: string) => {
+    const res = await page.request.post('/api/tasks', { data: { title, kind: 'daily' } })
+    const { tasks } = (await res.json()) as { tasks: { id: number; title: string }[] }
+    return tasks.find((t) => t.title === title)?.id
+  }
+  const gone = await add('消える家事')
+  const moved = await add('動かす家事')
+  await page.goto('/')
+  await expect(card(page, '動かす家事')).toBeVisible()
+  await page.locator('#edit-btn').tap()
+
+  // ほかの端末で消えて、ボードだけ新しくなる(20 秒ごとの読み直しの代わりに、つながった合図で読み直す)
+  expect((await page.request.delete(`/api/tasks/${gone}`)).ok()).toBe(true)
+  await page.evaluate(() => window.dispatchEvent(new Event('online')))
+  await expect(card(page, '消える家事')).toHaveCount(0)
+
+  await saved(page, () => page.locator('#edit-chores').getByRole('button', { name: '上へ' }).last().tap())
+  const names = page.locator('#edit-chores').getByRole('textbox', { name: '家事の名前' })
+  await expect(names).toHaveCount(5 + 1)
+  await expect(names.nth(4)).toHaveValue('動かす家事')
+
+  // ほかのテストのために消す
+  expect((await page.request.delete(`/api/tasks/${moved}`)).ok()).toBe(true)
+})

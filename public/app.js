@@ -1167,12 +1167,17 @@ function renderEdit() {
           }),
           h(
             'button',
-            { type: 'button', 'aria-label': '上へ', disabled: i === 0, onclick: () => moveChore(i, -1) },
+            { type: 'button', 'aria-label': '上へ', disabled: i === 0, onclick: () => moveChore(t.id, -1) },
             '↑',
           ),
           h(
             'button',
-            { type: 'button', 'aria-label': '下へ', disabled: i === chores.length - 1, onclick: () => moveChore(i, 1) },
+            {
+              type: 'button',
+              'aria-label': '下へ',
+              disabled: i === chores.length - 1,
+              onclick: () => moveChore(t.id, 1),
+            },
             '↓',
           ),
           h('button', { type: 'button', class: 'x', 'aria-label': '削除', onclick: () => deleteChore(t) }, '×'),
@@ -1303,8 +1308,14 @@ function renameChore(t, input) {
   if (title !== t.title) editMutate(null, 'PATCH', `/api/tasks/${t.id}`, { title })
 }
 
-function moveChore(i, dir) {
+function moveChore(id, dir) {
   const ids = dailyTasks().map((t) => t.id)
+  const i = ids.indexOf(id)
+  // 設定を開いている間に、ほかの端末で家事が減ることがある。動かせなければ、今の一覧を出す
+  if (i < 0 || ids[i + dir] === undefined) {
+    renderEdit()
+    return
+  }
   ;[ids[i], ids[i + dir]] = [ids[i + dir], ids[i]]
   editMutate(
     (b) => {
@@ -1324,6 +1335,7 @@ function deleteChore(t) {
   const kept = t.doneAt ? '\n今日やった記録とポイントは残ります。' : ''
   if (!confirm(`毎日の家事「${t.title}」を削除しますか?${kept}`)) return
   editMutate((b) => (b.tasks = b.tasks.filter((x) => x.id !== t.id)), 'DELETE', `/api/tasks/${t.id}`)
+  renderEdit()
 }
 
 $('#chore-add-form').addEventListener('submit', (e) => {
