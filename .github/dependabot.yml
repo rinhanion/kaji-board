@@ -1,0 +1,29 @@
+# 依存の更新を月 1 回、まとめた PR で受け取る。PR では CI の check が走る
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: monthly
+      time: "09:00"
+      timezone: Asia/Tokyo
+    # 小さな更新は 1 本にまとめる。大きな版(hono 5 など)は、動きが変わりうるので 1 つずつ別の PR にする
+    groups:
+      npm-minor-patch:
+        update-types: [minor, patch]
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: chore
+      include: scope
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+      time: "09:00"
+      timezone: Asia/Tokyo
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: ci
