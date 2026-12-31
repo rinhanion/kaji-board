@@ -95,3 +95,37 @@ test('買い物メモに書いて、買ったにできる', async ({ page }) => 
   await expect(box).toHaveAttribute('aria-pressed', 'true')
   await expect(memo.locator('.shop-row')).toContainText('はなこ が買った')
 })
+
+test('＋から「今日だけのタスク」を足せる', async ({ page }) => {
+  await asHanako(page)
+  await page.goto('/')
+  await page.locator('#fab').tap()
+  await page.locator('#add-title').fill('布団を干す')
+  await saved(page, () => page.locator('#add-title').press('Enter'))
+  await page.reload()
+  const item = page.locator('#list .item').filter({ hasText: '布団を干す' })
+  await expect(item).toContainText('今日だけ')
+
+  // ほかのテストのために消す
+  const id = await item.getAttribute('data-id')
+  expect((await page.request.delete(`/api/tasks/${id}`)).ok()).toBe(true)
+})
+
+test('過去の日を見ているときも、設定で毎日の家事を並べ替えられる', async ({ page }) => {
+  await asHanako(page)
+  await page.goto('/')
+  // 記録の番号と家事の番号がずれる日まで戻る
+  await page.locator('#prev-day').tap()
+  await page.locator('#prev-day').tap()
+  await expect(page.locator('#title')).toHaveText('2日前の家事')
+  await expect(page.locator('#list .card')).not.toHaveCount(0)
+  await page.locator('#edit-btn').tap()
+  const names = page.locator('#edit-chores').getByRole('textbox', { name: '家事の名前' })
+  const [first, second] = [await names.nth(0).inputValue(), await names.nth(1).inputValue()]
+  await saved(page, () => page.locator('#edit-chores').getByRole('button', { name: '下へ' }).first().tap())
+  await expect(names.nth(0)).toHaveValue(second)
+  await expect(names.nth(1)).toHaveValue(first)
+  // ほかのテストのために戻す
+  await saved(page, () => page.locator('#edit-chores').getByRole('button', { name: '下へ' }).first().tap())
+  await expect(names.nth(0)).toHaveValue(first)
+})
