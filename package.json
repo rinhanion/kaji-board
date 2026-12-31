@@ -22,7 +22,7 @@
     "icons": "node scripts/make-icons.mjs"
   },
   "dependencies": {
-    "hono": "^4.13.16"
+    "hono": "^5.0.6"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.12",
