@@ -8,6 +8,7 @@ type Bindings = {
 
 const AUTH_COOKIE = 'kaji_auth'
 const TITLE_MAX = 40
+const REORDER_MAX = 200 // 並べ替えで 1 回に受け取る家事の数(1 件ずつの UPDATE をまとめて流すので、際限なく受けない)
 // 買い物メモに入れられる、まだ買っていない品の数
 const SHOPPING_MAX = 50
 const NAME_MAX = 12
@@ -492,12 +493,19 @@ app.delete('/api/tasks/:id', async (c) => {
 
 // 毎日の家事の並び順。ids の順に sort を振り直す
 app.post('/api/tasks/reorder', async (c) => {
-  const body = await c.req.json<{ ids?: unknown }>().catch(() => ({}) as { ids?: unknown })
-  if (!Array.isArray(body.ids) || body.ids.length === 0) return c.json({ error: 'ids が必要です' }, 400)
+  const body = await c.req.json<{ ids?: unknown } | null>().catch(() => null)
+  const ids = body?.ids
+  if (
+    !Array.isArray(ids) ||
+    !ids.length ||
+    ids.length > REORDER_MAX ||
+    !ids.every((id) => Number.isSafeInteger(id) && id > 0)
+  )
+    return c.json({ error: '並び順を受け取れませんでした' }, 400)
   const db = c.env.DB
   await db.batch(
-    body.ids.map((id, i) =>
-      db.prepare("UPDATE tasks SET sort = ?1 WHERE id = ?2 AND kind = 'daily'").bind(i + 1, Number(id)),
+    ids.map((id: number, i) =>
+      db.prepare("UPDATE tasks SET sort = ?1 WHERE id = ?2 AND kind = 'daily'").bind(i + 1, id),
     ),
   )
   return c.json(await getBoard(db))
